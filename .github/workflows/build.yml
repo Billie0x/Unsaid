@@ -1,5 +1,8 @@
 name: Build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -41,3 +44,20 @@ jobs:
           name: Unsaid-${{ matrix.scheme }}
           path: packages/*.deb
           if-no-files-found: error
+
+  simulator:
+    # Tests the text code and pushes pictures of the settings page to the sim-results branch.
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: DEVELOPER_DIR=/Applications/Xcode_26.3.app bash tools/sim/run.sh "$RUNNER_TEMP/sim"
+      - name: Keep the pictures
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/sim" && rm -rf build
+          git init -q -b sim-results && git add -A
+          git -c user.name=Unsaid -c user.email=actions@users.noreply.github.com commit -q -m "Results of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" sim-results

@@ -2,6 +2,7 @@
 #import "RulerView.h"
 #import "TextEngine.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <objc/runtime.h>
 
 // Private UIKit, present in the iOS 15, 16, 17, 18 and 26 header dumps.
@@ -20,6 +21,8 @@ static const CGFloat kStartDistance = 8;        // travel before a press becomes
 static const NSTimeInterval kHoldDelay = 0.18;  // still for this long: normal key repeat
 static const CGFloat kSnapVelocity = 650;       // pt/s above which whole words are taken
 static const CGFloat kCancelHeight = 70;        // lift the finger this far to cancel
+static const CGFloat kSentenceDepth = 36;       // slide the finger this far down for whole sentences
+static const SystemSoundID kTickSound = 1157, kRemoveSound = 1155; // picker tick, delete key
 static const CGFloat kEdge = 14;                // auto-run zone at each end of the ruler
 
 #pragma mark - Gesture
@@ -109,7 +112,9 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     CGFloat _travel; // finger travel, in points
     CGFloat _run;    // characters added by holding at an edge
     USDAck _ack;
-    BOOL _haveAck, _snap, _local;
+    BOOL _haveAck, _local;
+    USDSnap _snap;
+    CFTimeInterval _lastSound;
     NSUInteger _lastCount;
 
     CADisplayLink *_link;
@@ -182,6 +187,8 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     switch (drag.state) {
         case UIGestureRecognizerStateBegan:
             _session++;
+            _tick = nil;
+            _thud = nil;
             if (_prefs.haptics) {
                 _tick = [UISelectionFeedbackGenerator new];
                 _thud = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
@@ -224,7 +231,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     _travel = _run = 0;
     _lastCount = 0;
     _haveAck = NO;
-    _snap = NO;
+    _snap = USDSnapNone;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
@@ -240,15 +247,24 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     _ruler.thumbX = _ruler.bounds.size.width - _keyFrame.size.width / 2 - _travel;
     _ruler.cancelling = _drag.startPoint.y - p.y > kCancelHeight;
     // Fast drags take whole words; slowing down goes back to single characters.
-    if (_drag.speed > kSnapVelocity) _snap = _prefs.wordSnap;
-    else if (_drag.speed < kSnapVelocity * 0.4) _snap = NO;
+    BOOL sentences = _prefs.sentences && p.y - _drag.startPoint.y > kSentenceDepth;
+    if (sentences != _ruler.sentences) [_thud impactOccurred];
+    _ruler.sentences = sentences;
+    if (sentences) _snap = USDSnapSentence;
+    else if (_drag.speed > kSnapVelocity) _snap = _prefs.wordSnap ? USDSnapWord : USDSnapNone;
+    else if (_snap == USDSnapSentence || _drag.speed < kSnapVelocity * 0.4) _snap = USDSnapNone;
     [self publish];
 }
 
 - (void)publish {
     NSUInteger count = [self count];
-    if (_prefs.haptics && count != _lastCount && !(_haveAck && _ack.atStart && count > _lastCount)) {
-        [_tick selectionChanged];
+    if (count != _lastCount && !(_haveAck && _ack.atStart && count > _lastCount)) {
+        [_tick selectionChanged]; // nil when haptics are off
+        CFTimeInterval now = CACurrentMediaTime();
+        if (_prefs.sounds && now - _lastSound > 0.045) { // faster than this is just noise
+            _lastSound = now;
+            AudioServicesPlaySystemSound(kTickSound);
+        }
     }
     _lastCount = count;
     [self send:USDPhaseMove];
@@ -275,7 +291,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
 - (void)send:(USDPhase)phase {
     // Lifting the finger to cancel clears the marks straight away.
     uint16_t count = _ruler.cancelling ? 0 : (uint16_t)[self count];
-    USDMessage message = {_session, phase, _snap && !_ruler.cancelling, count};
+    USDMessage message = {_session, phase, _ruler.cancelling ? USDSnapNone : _snap, count};
     if (_local) {
         [USDTextEngine.shared handle:message];
     } else {
@@ -288,7 +304,10 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     [_link invalidate];
     _link = nil;
     [self send:phase];
-    if (phase == USDPhaseCommit) [_thud impactOccurred];
+    if (phase == USDPhaseCommit) {
+        [_thud impactOccurred];
+        if (_prefs.sounds) AudioServicesPlaySystemSound(kRemoveSound);
+    }
     USDRulerView *ruler = _ruler;
     _ruler = nil;
     [UIView animateWithDuration:0.16 animations:^{ ruler.alpha = 0; }

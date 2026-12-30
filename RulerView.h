@@ -7,6 +7,7 @@ UIColor *USDAccentColor(USDPrefs prefs);
 @interface USDRulerView : UIView
 @property (nonatomic) CGFloat thumbX; // centre of the thumb
 @property (nonatomic) BOOL cancelling;
+@property (nonatomic) BOOL sentences; // taking whole sentences
 - (instancetype)initWithFrame:(CGRect)frame thumbSize:(CGSize)size color:(UIColor *)color;
 - (void)showCount:(NSUInteger)count;
 @end

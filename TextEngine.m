@@ -1,8 +1,10 @@
 #import "TextEngine.h"
+#import "Crumble.h"
 #import "RulerView.h"
 
 static const NSInteger kWindow = 4000;  // most characters one scrub can reach
 static const NSInteger kBlindMax = 500; // cap where the text cannot be read
+static const NSUInteger kHistory = 10;  // removals that can be brought back
 
 USDPrefs USDCurrentPrefs(void) {
     static int token = NOTIFY_TOKEN_INVALID;
@@ -39,8 +41,36 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
 
 #pragma mark - Engine
 
+@interface USDRemoval : NSObject
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic, weak) UIResponder *input;
+@end
+@implementation USDRemoval
+@end
+
+// Where the sentence holding this character begins.
+static NSUInteger sentenceStart(NSString *text, NSUInteger index) {
+    __block NSUInteger start = index;
+    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                             options:NSStringEnumerationBySentences | NSStringEnumerationSubstringNotRequired
+                          usingBlock:^(NSString *s, NSRange range, NSRange enclosing, BOOL *stop) {
+        if (!NSLocationInRange(index, enclosing)) return;
+        start = MIN(index, range.location);
+        *stop = YES;
+    }];
+    return start;
+}
+
+static NSUInteger wordCount(NSString *text) {
+    __block NSUInteger count = 0;
+    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                             options:NSStringEnumerationByWords | NSStringEnumerationSubstringNotRequired
+                          usingBlock:^(NSString *s, NSRange range, NSRange enclosing, BOOL *stop) { count++; }];
+    return count;
+}
+
 @implementation USDTextEngine {
-    int _scrubToken, _ackToken;
+    int _scrubToken, _ackToken, _statToken;
     BOOL _keyboardIsOurs;
 
     BOOL _active;
@@ -51,10 +81,10 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
     NSString *_text; // text before the cursor; nil when it cannot be read
     BOOL _windowReachesStart;
     NSUInteger _markedLength; // UTF-16 units
+    NSUInteger _markedCount;  // visible characters
     CAShapeLayer *_overlay;
 
-    NSString *_lastDeleted;
-    __weak UIResponder *_lastDeletedFrom;
+    NSMutableArray<USDRemoval *> *_history; // newest last, gone when the app is left
 }
 
 + (instancetype)shared {
@@ -66,8 +96,10 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
 
 - (void)start {
     _lastSession = _finishedSession = -1;
-    _ackToken = NOTIFY_TOKEN_INVALID;
+    _ackToken = _statToken = NOTIFY_TOKEN_INVALID;
+    _history = [NSMutableArray new];
     notify_register_check(USD_NOTE_ACK, &_ackToken);
+    notify_register_check(USD_NOTE_STAT, &_statToken);
 
     __weak typeof(self) weakSelf = self;
     notify_register_dispatch(USD_NOTE_SCRUB, &_scrubToken, dispatch_get_main_queue(), ^(int token) {
@@ -103,7 +135,7 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
 
 - (void)appLeft:(NSNotification *)note {
     [self abandon];
-    _lastDeleted = nil;
+    [_history removeAllObjects];
 }
 
 - (BOOL)canHandleLocally {
@@ -184,7 +216,13 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
             index = [_text rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
             count++;
         }
-        if (m.wordSnap && count > 0) {
+        if (m.snap == USDSnapSentence && count > 0) {
+            NSUInteger start = sentenceStart(_text, index);
+            while (index > start) {
+                index = [_text rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
+                count++;
+            }
+        } else if (m.snap == USDSnapWord && count > 0) {
             NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
             while (index > 0 && ![space characterIsMember:[_text characterAtIndex:index - 1]]) {
                 index = [_text rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
@@ -192,6 +230,7 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
             }
         }
         ack.count = (uint16_t)count;
+        _markedCount = count;
         ack.atStart = index == 0;
         NSUInteger length = _text.length - index;
         if (length != _markedLength) {
@@ -206,6 +245,21 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
     notify_post(USD_NOTE_ACK);
 }
 
+- (UIView *)viewOf:(UIResponder<UITextInput> *)input {
+    UIView *view = [input respondsToSelector:@selector(textInputView)] ? input.textInputView : nil;
+    return view || ![input isKindOfClass:UIView.class] ? view : (UIView *)input;
+}
+
+- (NSArray<NSValue *> *)rectsOf:(UITextRange *)range in:(UIResponder<UITextInput> *)input {
+    NSMutableArray *rects = [NSMutableArray new];
+    for (UITextSelectionRect *piece in [input selectionRectsForRange:range]) {
+        CGRect rect = piece.rect;
+        if (rect.size.width < 0.5 || CGRectIsNull(rect) || CGRectIsInfinite(rect)) continue;
+        [rects addObject:[NSValue valueWithCGRect:rect]];
+    }
+    return rects;
+}
+
 - (void)drawIn:(UIResponder<UITextInput> *)input {
     USDPrefs prefs = USDCurrentPrefs();
     UITextRange *range = [self markedRangeFor:input];
@@ -218,12 +272,10 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
         return;
     }
 
-    UIView *view = [input respondsToSelector:@selector(textInputView)] ? input.textInputView : nil;
-    if (!view && [input isKindOfClass:UIView.class]) view = (UIView *)input;
+    UIView *view = [self viewOf:input];
     UIBezierPath *path = [UIBezierPath bezierPath];
-    for (UITextSelectionRect *piece in [input selectionRectsForRange:range]) {
-        CGRect rect = piece.rect;
-        if (rect.size.width < 0.5 || CGRectIsNull(rect) || CGRectIsInfinite(rect)) continue;
+    for (NSValue *value in [self rectsOf:range in:input]) {
+        CGRect rect = value.CGRectValue;
         if (prefs.style == USDStyleStrike) {
             [path appendPath:[UIBezierPath bezierPathWithRect:
                 CGRectMake(rect.origin.x, CGRectGetMidY(rect), rect.size.width, 1.5)]];
@@ -261,18 +313,49 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
     if (_text) {
         UITextRange *range = [self markedRangeFor:input];
         if (range) {
-            // Passwords are never kept for undo.
-            _lastDeleted = secure ? nil : [_text substringFromIndex:_text.length - _markedLength];
-            _lastDeletedFrom = input;
+            // Passwords are never kept or counted.
+            if (!secure) {
+                USDRemoval *removal = [USDRemoval new];
+                removal.text = [_text substringFromIndex:_text.length - _markedLength];
+                removal.input = input;
+                [_history addObject:removal];
+                if (_history.count > kHistory) [_history removeObjectAtIndex:0];
+                [self report:m.session letters:_markedCount words:wordCount(removal.text)];
+            }
+            [self crumble:range in:input];
             [self remove:range from:input];
         } else if (_originalRange) {
             input.selectedTextRange = _originalRange;
         }
     } else {
-        _lastDeleted = nil;
-        for (NSInteger i = 0; i < MIN((NSInteger)m.count, kBlindMax); i++) [input deleteBackward];
+        // An older removal must not come back in place of this one, which was never seen.
+        [_history removeAllObjects];
+        NSInteger count = MIN((NSInteger)m.count, kBlindMax);
+        for (NSInteger i = 0; i < count; i++) [input deleteBackward];
+        if (!secure) [self report:m.session letters:count words:0];
     }
     [self reset];
+}
+
+- (void)report:(uint16_t)session letters:(NSUInteger)letters words:(NSUInteger)words {
+    if (!letters) return;
+    notify_set_state(_statToken, USDPackStat(session, letters, words));
+    notify_post(USD_NOTE_STAT);
+}
+
+- (void)crumble:(UITextRange *)range in:(UIResponder<UITextInput> *)input {
+    USDPrefs prefs = USDCurrentPrefs();
+    UIView *view = [self viewOf:input];
+    if (!prefs.crumble || !view.window) return;
+    // A text view scrolls inside its own frame; dust only belongs on the part that shows.
+    UIView *frame = [input isKindOfClass:UIView.class] ? (UIView *)input : view;
+    CGRect visible = [frame convertRect:frame.bounds toView:nil];
+    NSMutableArray *rects = [NSMutableArray new];
+    for (NSValue *value in [self rectsOf:range in:input]) {
+        CGRect rect = CGRectIntersection([view convertRect:value.CGRectValue toView:nil], visible);
+        if (!CGRectIsEmpty(rect)) [rects addObject:[NSValue valueWithCGRect:rect]];
+    }
+    USDCrumble(view.window, rects, USDAccentColor(prefs));
 }
 
 // iOS's smart delete also takes the space beside a whole word, which was never marked.
@@ -301,15 +384,16 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
     _originalRange = nil;
     _anchor = nil;
     _text = nil;
-    _markedLength = 0;
+    _markedLength = _markedCount = 0;
 }
 
 - (void)restoreLastDeletion {
     UIResponder<UITextInput> *input = USDFocusedInput();
-    if (!input || !_lastDeleted.length || input != _lastDeletedFrom) return;
-    NSString *text = _lastDeleted;
-    _lastDeleted = nil;
-    [input insertText:text];
+    USDRemoval *last = _history.lastObject;
+    if (!input || !last || last.input != input) return;
+    if ([input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry) return;
+    [_history removeLastObject];
+    [input insertText:last.text];
 }
 
 @end

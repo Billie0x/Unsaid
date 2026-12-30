@@ -25,3 +25,8 @@ On each device, in Notes, Messages, Safari and one App Store app:
 7. Swipe up from backspace. The last scrubbed text returns.
 8. Change the colour in Settings. It applies on the next scrub.
 9. In a password field, scrub, then swipe up. Nothing returns.
+10. While dragging, slide down over the space bar. The key's symbol changes and whole sentences are marked.
+11. Remove three things, then swipe up three times. They come back newest first.
+12. Let go after marking a few words. They turn to dust, and typing stays smooth.
+13. Turn on Sounds. Each letter ticks, and silent mode mutes it.
+14. Remove some text, then open Settings. The counter has gone up.

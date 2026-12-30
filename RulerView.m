@@ -87,7 +87,7 @@ UIColor *USDAccentColor(USDPrefs prefs) {
 - (void)updateIcon {
     UIImageSymbolConfiguration *config =
         [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular];
-    _icon.image = [UIImage systemImageNamed:_cancelling ? @"arrow.uturn.backward" : @"delete.left"
+    _icon.image = [UIImage systemImageNamed:_cancelling ? @"arrow.uturn.backward" : _sentences ? @"text.badge.minus" : @"delete.left"
                           withConfiguration:config];
 }
 
@@ -99,6 +99,12 @@ UIColor *USDAccentColor(USDPrefs prefs) {
         self->_thumb.backgroundColor = cancelling ? UIColor.systemGrayColor : self->_color;
         self->_fill.alpha = cancelling ? 0.25 : 1;
     }];
+}
+
+- (void)setSentences:(BOOL)sentences {
+    if (_sentences == sentences) return;
+    _sentences = sentences;
+    [self updateIcon];
 }
 
 - (void)setThumbX:(CGFloat)x {

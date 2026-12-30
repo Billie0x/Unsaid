@@ -12,6 +12,7 @@
 #define USD_NOTE_ACK USD_DOMAIN ".ack"       // app -> keyboard
 #define USD_NOTE_PREFS USD_DOMAIN ".prefs"   // state = packed settings
 #define USD_NOTE_RELOAD USD_DOMAIN ".reload" // settings changed on disk
+#define USD_NOTE_STAT USD_DOMAIN ".stat"     // app -> SpringBoard: how much one scrub removed
 
 typedef NS_ENUM(uint8_t, USDPhase) {
     USDPhaseMove = 1,
@@ -26,10 +27,16 @@ typedef NS_ENUM(uint8_t, USDStyle) {
     USDStyleSelection = 2,
 };
 
+typedef NS_ENUM(uint8_t, USDSnap) {
+    USDSnapNone = 0,
+    USDSnapWord = 1,
+    USDSnapSentence = 2,
+};
+
 typedef struct {
     uint16_t session;
     USDPhase phase;
-    BOOL wordSnap;
+    USDSnap snap;
     uint16_t count; // characters, counted back from the cursor
 } USDMessage;
 
@@ -37,14 +44,14 @@ typedef struct {
 
 static inline uint64_t USDPackMessage(USDMessage m) {
     return (USD_MAGIC << 56) | ((uint64_t)m.session << 32) | ((uint64_t)m.phase << 24) |
-           ((uint64_t)(m.wordSnap ? 1 : 0) << 16) | m.count;
+           ((uint64_t)m.snap << 16) | m.count;
 }
 
 static inline BOOL USDUnpackMessage(uint64_t v, USDMessage *m) {
     if ((v >> 56) != USD_MAGIC) return NO;
     m->session = (v >> 32) & 0xFFFF;
     m->phase = (USDPhase)((v >> 24) & 0xFF);
-    m->wordSnap = (v >> 16) & 1;
+    m->snap = (USDSnap)((v >> 16) & 0xFF);
     m->count = v & 0xFFFF;
     return m->phase >= USDPhaseMove && m->phase <= USDPhaseUndo;
 }
@@ -70,19 +77,19 @@ static inline BOOL USDUnpackAck(uint64_t v, USDAck *a) {
 // Settings also travel as a notification state: sandboxed apps cannot read the
 // preferences file, but any process can read a state.
 typedef struct {
-    BOOL enabled, haptics, wordSnap, undo;
+    BOOL enabled, haptics, wordSnap, undo, crumble, sounds, sentences;
     USDStyle style;
     uint8_t color;       // 0 red, 1 blue, 2 purple, 3 orange, 4 green
     uint8_t sensitivity; // points of travel per character, 3...14
 } USDPrefs;
 
 static inline USDPrefs USDDefaultPrefs(void) {
-    return (USDPrefs){YES, YES, YES, YES, USDStyleHighlight, 0, 7};
+    return (USDPrefs){YES, YES, YES, YES, YES, NO, YES, USDStyleHighlight, 0, 7};
 }
 
 static inline uint64_t USDPackPrefs(USDPrefs p) {
     return (USD_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
-           (p.undo ? 8 : 0) | ((uint64_t)p.style << 8) | ((uint64_t)p.color << 16) |
+           (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) | ((uint64_t)p.style << 8) | ((uint64_t)p.color << 16) |
            ((uint64_t)p.sensitivity << 24);
 }
 
@@ -93,6 +100,9 @@ static inline USDPrefs USDUnpackPrefs(uint64_t v) {
     p.haptics = (v & 2) != 0;
     p.wordSnap = (v & 4) != 0;
     p.undo = (v & 8) != 0;
+    p.crumble = (v & 16) != 0;
+    p.sounds = (v & 32) != 0;
+    p.sentences = (v & 64) != 0;
     p.style = (USDStyle)((v >> 8) & 0xFF);
     p.color = (v >> 16) & 0xFF;
     p.sensitivity = MIN(14, MAX(3, (int)((v >> 24) & 0xFF)));
@@ -112,6 +122,9 @@ static inline USDPrefs USDStoredPrefs(void) {
     p.haptics = USDReadInt(CFSTR("haptics"), d.haptics) != 0;
     p.wordSnap = USDReadInt(CFSTR("wordSnap"), d.wordSnap) != 0;
     p.undo = USDReadInt(CFSTR("undo"), d.undo) != 0;
+    p.crumble = USDReadInt(CFSTR("crumble"), d.crumble) != 0;
+    p.sounds = USDReadInt(CFSTR("sounds"), d.sounds) != 0;
+    p.sentences = USDReadInt(CFSTR("sentences"), d.sentences) != 0;
     p.style = (USDStyle)USDReadInt(CFSTR("style"), d.style);
     p.color = (uint8_t)USDReadInt(CFSTR("color"), d.color);
     p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
@@ -123,4 +136,25 @@ static inline void USDPublishPrefs(void) {
     if (token == NOTIFY_TOKEN_INVALID &&
         notify_register_check(USD_NOTE_PREFS, &token) != NOTIFY_STATUS_OK) return;
     notify_set_state(token, USDPackPrefs(USDStoredPrefs()));
+}
+
+#pragma mark - Counter
+
+// Only numbers travel, never text. The session makes two equal scrubs differ.
+static inline uint64_t USDPackStat(uint16_t session, NSUInteger letters, NSUInteger words) {
+    return (USD_MAGIC << 56) | ((uint64_t)session << 32) | ((uint64_t)MIN(words, 0xFFFF) << 16) | MIN(letters, 0xFFFF);
+}
+
+static inline void USDAddToTotal(CFStringRef key, NSInteger amount) {
+    CFPreferencesSetAppValue(key, (__bridge CFNumberRef)@(USDReadInt(key, 0) + amount), CFSTR(USD_DOMAIN));
+}
+
+// SpringBoard keeps the totals, because a sandboxed app cannot write them.
+static inline void USDCountStat(uint64_t v) {
+    if ((v >> 56) != USD_MAGIC || !(v & 0xFFFF)) return;
+    CFPreferencesAppSynchronize(CFSTR(USD_DOMAIN));
+    USDAddToTotal(CFSTR("totalLetters"), v & 0xFFFF);
+    USDAddToTotal(CFSTR("totalWords"), (v >> 16) & 0xFFFF);
+    USDAddToTotal(CFSTR("totalSwipes"), 1);
+    CFPreferencesAppSynchronize(CFSTR(USD_DOMAIN));
 }

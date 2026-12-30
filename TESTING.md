@@ -28,5 +28,8 @@ On each device, in Notes, Messages, Safari and one App Store app:
 10. While dragging, slide down over the space bar. The key's symbol changes and whole sentences are marked.
 11. Remove three things, then swipe up three times. They come back newest first.
 12. Let go after marking a few words. They turn to dust, and typing stays smooth.
-13. Turn on Sounds. Each letter ticks, and silent mode mutes it.
+13. With the ringer up and silent mode off, each letter ticks and letting go crunches.
 14. Remove some text, then open Settings. The counter has gone up.
+15. Hold backspace until it repeats, then slide left without lifting. The ruler appears.
+16. Tap backspace quickly 20 times. 20 characters go.
+17. Hold backspace 10 times in a row. It repeats every time.

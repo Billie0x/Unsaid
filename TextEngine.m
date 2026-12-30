@@ -1,6 +1,7 @@
 #import "TextEngine.h"
 #import "Crumble.h"
 #import "RulerView.h"
+#import "Sounds.h"
 
 static const NSInteger kWindow = 4000;  // most characters one scrub can reach
 static const NSInteger kBlindMax = 500; // cap where the text cannot be read
@@ -72,6 +73,8 @@ static NSUInteger wordCount(NSString *text) {
 @implementation USDTextEngine {
     int _scrubToken, _ackToken, _statToken;
     BOOL _keyboardIsOurs;
+    CGRect _keyboardFrame; // on screen
+    NSUInteger _heard;     // count at the last tick
 
     BOOL _active;
     int _lastSession, _finishedSession;
@@ -126,6 +129,7 @@ static NSUInteger wordCount(NSString *text) {
 - (void)keyboardChanged:(NSNotification *)note {
     NSNumber *local = note.userInfo[UIKeyboardIsLocalUserInfoKey];
     _keyboardIsOurs = local.boolValue; // unknown means no: never edit the wrong app
+    _keyboardFrame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
 }
 
 - (void)keyboardGone:(NSNotification *)note {
@@ -241,6 +245,8 @@ static NSUInteger wordCount(NSString *text) {
         ack.count = kBlindMax;
         ack.atStart = YES;
     }
+    if (m.phase == USDPhaseMove && ack.count != _heard && USDCurrentPrefs().sounds) USDPlay(USDSoundTick);
+    _heard = ack.count;
     notify_set_state(_ackToken, USDPackAck(ack));
     notify_post(USD_NOTE_ACK);
 }
@@ -310,6 +316,7 @@ static NSUInteger wordCount(NSString *text) {
 - (void)commit:(USDMessage)m input:(UIResponder<UITextInput> *)input {
     [self clearOverlay];
     BOOL secure = [input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry;
+    if (m.count && USDCurrentPrefs().sounds) USDPlay(USDSoundRemove);
     if (_text) {
         UITextRange *range = [self markedRangeFor:input];
         if (range) {
@@ -343,11 +350,10 @@ static NSUInteger wordCount(NSString *text) {
     notify_post(USD_NOTE_STAT);
 }
 
-- (void)crumble:(UITextRange *)range in:(UIResponder<UITextInput> *)input {
-    USDPrefs prefs = USDCurrentPrefs();
+// The visible parts of a range, in window coordinates.
+- (NSArray<NSValue *> *)shownRectsOf:(UITextRange *)range in:(UIResponder<UITextInput> *)input {
     UIView *view = [self viewOf:input];
-    if (!prefs.crumble || !view.window) return;
-    // A text view scrolls inside its own frame; dust only belongs on the part that shows.
+    // A text view scrolls inside its own frame; only the part that shows counts.
     UIView *frame = [input isKindOfClass:UIView.class] ? (UIView *)input : view;
     CGRect visible = [frame convertRect:frame.bounds toView:nil];
     NSMutableArray *rects = [NSMutableArray new];
@@ -355,7 +361,20 @@ static NSUInteger wordCount(NSString *text) {
         CGRect rect = CGRectIntersection([view convertRect:value.CGRectValue toView:nil], visible);
         if (!CGRectIsEmpty(rect)) [rects addObject:[NSValue valueWithCGRect:rect]];
     }
-    USDCrumble(view.window, rects, USDAccentColor(prefs));
+    return rects;
+}
+
+- (void)crumble:(UITextRange *)range in:(UIResponder<UITextInput> *)input {
+    USDPrefs prefs = USDCurrentPrefs();
+    UIWindow *window = [self viewOf:input].window;
+    if (!prefs.crumble || !window) return;
+    // Backspace sits a little below the middle of the keyboard, at its right edge.
+    CGPoint target = CGPointMake(CGRectGetMaxX(window.bounds) - 26, CGRectGetMaxY(window.bounds) - 130);
+    if (!CGRectIsEmpty(_keyboardFrame)) {
+        CGRect keyboard = [window convertRect:_keyboardFrame fromCoordinateSpace:window.screen.coordinateSpace];
+        target = CGPointMake(CGRectGetMaxX(keyboard) - 26, CGRectGetMinY(keyboard) + keyboard.size.height * 0.54);
+    }
+    USDPlayRemoval(window, [self shownRectsOf:range in:input], prefs.effect, USDAccentColor(prefs), target);
 }
 
 // iOS's smart delete also takes the space beside a whole word, which was never marked.
@@ -384,7 +403,7 @@ static NSUInteger wordCount(NSString *text) {
     _originalRange = nil;
     _anchor = nil;
     _text = nil;
-    _markedLength = _markedCount = 0;
+    _markedLength = _markedCount = _heard = 0;
 }
 
 - (void)restoreLastDeletion {
@@ -394,6 +413,12 @@ static NSUInteger wordCount(NSString *text) {
     if ([input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry) return;
     [_history removeLastObject];
     [input insertText:last.text];
+    USDPrefs prefs = USDCurrentPrefs();
+    if (prefs.sounds) USDPlay(USDSoundRestore);
+    UITextPosition *end = input.selectedTextRange.start;
+    UITextPosition *from = end ? [input positionFromPosition:end offset:-(NSInteger)last.text.length] : nil;
+    UITextRange *range = from ? [input textRangeFromPosition:from toPosition:end] : nil;
+    if (range && prefs.crumble) USDPlayRestore([self viewOf:input].window, [self shownRectsOf:range in:input], USDAccentColor(prefs));
 }
 
 @end

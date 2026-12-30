@@ -2,7 +2,6 @@
 #import "RulerView.h"
 #import "TextEngine.h"
 #import <UIKit/UIGestureRecognizerSubclass.h>
-#import <AudioToolbox/AudioToolbox.h>
 #import <objc/runtime.h>
 
 // Private UIKit, present in the iOS 15, 16, 17, 18 and 26 header dumps.
@@ -17,17 +16,20 @@
 - (UIKBTree *)keyHitTest:(CGPoint)point;
 @end
 
-static const CGFloat kStartDistance = 8;        // travel before a press becomes a drag
 static const NSTimeInterval kHoldDelay = 0.18;  // still for this long: normal key repeat
 static const CGFloat kSnapVelocity = 650;       // pt/s above which whole words are taken
 static const CGFloat kCancelHeight = 70;        // lift the finger this far to cancel
 static const CGFloat kSentenceDepth = 36;       // slide the finger this far down for whole sentences
-static const SystemSoundID kTickSound = 1157, kRemoveSound = 1155; // picker tick, delete key
 static const CGFloat kEdge = 14;                // auto-run zone at each end of the ruler
 
 #pragma mark - Gesture
 
+// Two of these watch backspace. The first holds the key press back for a moment, so
+// a quick slide never types a delete. If it gives up, the key works as usual and the
+// second one still turns the same touch into a drag when the finger slides left.
 @interface USDDragRecognizer : UIGestureRecognizer
+@property (nonatomic, weak) USDDragRecognizer *first; // set on the second one
+@property (nonatomic, readonly) BOOL gaveUp;
 @property (nonatomic) CGPoint startPoint;
 @property (nonatomic) BOOL upward;
 @property (nonatomic) BOOL allowsUpward;
@@ -42,6 +44,8 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    // A touch that ended without a reset must not block the next one.
+    if (_touch.phase == UITouchPhaseEnded || _touch.phase == UITouchPhaseCancelled) _touch = nil;
     if (_touch) {
         for (UITouch *touch in touches) [self ignoreTouch:touch forEvent:event];
         return;
@@ -51,12 +55,19 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     _lastX = _startPoint.x;
     _lastTime = _touch.timestamp;
     _speed = 0;
+    _gaveUp = NO;
+    if (self.first) return;
     __weak typeof(self) weakSelf = self;
     // Failing hands the delayed touch to the keyboard, which then repeats as usual.
     _holdTimer = [NSTimer timerWithTimeInterval:kHoldDelay repeats:NO block:^(NSTimer *timer) {
-        if (weakSelf.state == UIGestureRecognizerStatePossible) weakSelf.state = UIGestureRecognizerStateFailed;
+        if (weakSelf.state == UIGestureRecognizerStatePossible) [weakSelf giveUp];
     }];
     [NSRunLoop.mainRunLoop addTimer:_holdTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)giveUp {
+    _gaveUp = YES;
+    self.state = UIGestureRecognizerStateFailed;
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -68,12 +79,14 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     _lastTime = _touch.timestamp;
 
     if (self.state == UIGestureRecognizerStatePossible) {
-        CGFloat dx = p.x - _startPoint.x, dy = p.y - _startPoint.y;
-        if (hypot(dx, dy) < kStartDistance) return;
+        USDDragRecognizer *first = self.first;
+        if (first && !first.gaveUp) return;
+        USDDragStart start = USDDragDecision(p.x - _startPoint.x, p.y - _startPoint.y, first != nil, self.allowsUpward);
+        if (start == USDDragWait) return;
         [_holdTimer invalidate];
-        _upward = self.allowsUpward && dy < 0 && fabs(dy) > fabs(dx) * 1.5;
-        BOOL leftward = dx < 0 && fabs(dx) >= fabs(dy);
-        self.state = (_upward || leftward) ? UIGestureRecognizerStateBegan : UIGestureRecognizerStateFailed;
+        _upward = start == USDDragUp;
+        if (start == USDDragGiveUp) [self giveUp];
+        else self.state = UIGestureRecognizerStateBegan;
     } else {
         self.state = UIGestureRecognizerStateChanged;
     }
@@ -103,7 +116,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
 
 @implementation USDScrubber {
     __weak UIView *_layout;
-    USDDragRecognizer *_drag;
+    USDDragRecognizer *_drag, *_first; // _drag is the one in use
     USDRulerView *_ruler;
     USDPrefs _prefs;
     CGRect _keyFrame;
@@ -112,9 +125,9 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     CGFloat _travel; // finger travel, in points
     CGFloat _run;    // characters added by holding at an edge
     USDAck _ack;
-    BOOL _haveAck, _local;
+    BOOL _haveAck, _local, _slipped;
     USDSnap _snap;
-    CFTimeInterval _lastSound;
+    NSUInteger _most; // highest count of this drag
     NSUInteger _lastCount;
 
     CADisplayLink *_link;
@@ -143,12 +156,17 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
         if (notify_get_state(token, &state) == NOTIFY_STATUS_OK && USDUnpackAck(state, &ack)) [weakSelf gotAck:ack];
     });
 
-    _drag = [[USDDragRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
-    _drag.delegate = self;
-    // UIKit holds the key press back until we know whether this is a tap or a drag.
-    _drag.delaysTouchesBegan = YES;
-    _drag.cancelsTouchesInView = YES;
-    [layout addGestureRecognizer:_drag];
+    _first = [[USDDragRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
+    USDDragRecognizer *second = [[USDDragRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
+    second.first = _first;
+    // UIKit holds the key press back until the first one knows whether this is a drag.
+    _first.delaysTouchesBegan = YES;
+    second.delaysTouchesEnded = NO;
+    for (USDDragRecognizer *drag in @[_first, second]) {
+        drag.delegate = self;
+        drag.cancelsTouchesInView = YES; // also stops a running key repeat
+        [layout addGestureRecognizer:drag];
+    }
     return self;
 }
 
@@ -179,13 +197,14 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     if (!key) return NO;
     _keyFrame = [key respondsToSelector:@selector(paddedFrame)] ? key.paddedFrame : key.frame;
     if (CGRectIsEmpty(_keyFrame)) _keyFrame = key.frame;
-    _drag.allowsUpward = _prefs.undo;
+    _first.allowsUpward = _prefs.undo;
     return !CGRectIsEmpty(_keyFrame);
 }
 
 - (void)dragged:(USDDragRecognizer *)drag {
     switch (drag.state) {
         case UIGestureRecognizerStateBegan:
+            _drag = drag;
             _session++;
             _tick = nil;
             _thud = nil;
@@ -207,7 +226,11 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
             if (_ruler) [self update];
             break;
         case UIGestureRecognizerStateEnded:
-            if (_ruler) [self finish:_ruler.cancelling || [self count] == 0 ? USDPhaseCancel : USDPhaseCommit];
+            if (!_ruler) break;
+            // A tap that slipped a little is still a tap: delete one character.
+            _slipped = _most == 0 && !_ruler.cancelling && !drag.first;
+            if (_slipped) _snap = USDSnapNone;
+            [self finish:_ruler.cancelling || ([self count] == 0 && !_slipped) ? USDPhaseCancel : USDPhaseCommit];
             break;
         case UIGestureRecognizerStateCancelled:
             if (_ruler) [self finish:USDPhaseCancel];
@@ -224,12 +247,12 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     CGRect frame = CGRectMake(margin, _keyFrame.origin.y, CGRectGetMaxX(_keyFrame) - margin, _keyFrame.size.height);
     _ruler = [[USDRulerView alloc] initWithFrame:frame thumbSize:_keyFrame.size color:USDAccentColor(_prefs)];
     _ruler.thumbX = frame.size.width;
-    _ruler.alpha = 0;
     [layout addSubview:_ruler];
-    [UIView animateWithDuration:0.12 animations:^{ self->_ruler.alpha = 1; }];
+    [_ruler appear];
 
     _travel = _run = 0;
-    _lastCount = 0;
+    _lastCount = _most = 0;
+    _slipped = NO;
     _haveAck = NO;
     _snap = USDSnapNone;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
@@ -237,13 +260,14 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
 }
 
 - (NSUInteger)count {
+    if (_slipped) return 1;
     CGFloat value = _travel / _prefs.sensitivity + _run;
     return (NSUInteger)MIN(4000, MAX(0, floor(value)));
 }
 
 - (void)update {
     CGPoint p = [_drag locationInView:_layout];
-    _travel = MAX(0, _drag.startPoint.x - kStartDistance - p.x);
+    _travel = MAX(0, _drag.startPoint.x - (_drag.first ? kLateStartDistance : kStartDistance) - p.x);
     _ruler.thumbX = _ruler.bounds.size.width - _keyFrame.size.width / 2 - _travel;
     _ruler.cancelling = _drag.startPoint.y - p.y > kCancelHeight;
     // Fast drags take whole words; slowing down goes back to single characters.
@@ -260,13 +284,9 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     NSUInteger count = [self count];
     if (count != _lastCount && !(_haveAck && _ack.atStart && count > _lastCount)) {
         [_tick selectionChanged]; // nil when haptics are off
-        CFTimeInterval now = CACurrentMediaTime();
-        if (_prefs.sounds && now - _lastSound > 0.045) { // faster than this is just noise
-            _lastSound = now;
-            AudioServicesPlaySystemSound(kTickSound);
-        }
     }
     _lastCount = count;
+    _most = MAX(_most, count);
     [self send:USDPhaseMove];
 }
 
@@ -304,14 +324,10 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     [_link invalidate];
     _link = nil;
     [self send:phase];
-    if (phase == USDPhaseCommit) {
-        [_thud impactOccurred];
-        if (_prefs.sounds) AudioServicesPlaySystemSound(kRemoveSound);
-    }
+    if (phase == USDPhaseCommit) [_thud impactOccurred];
     USDRulerView *ruler = _ruler;
     _ruler = nil;
-    [UIView animateWithDuration:0.16 animations:^{ ruler.alpha = 0; }
-                     completion:^(BOOL done) { [ruler removeFromSuperview]; }];
+    [ruler leave];
 }
 
 @end

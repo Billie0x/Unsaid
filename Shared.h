@@ -33,6 +33,16 @@ typedef NS_ENUM(uint8_t, USDSnap) {
     USDSnapSentence = 2,
 };
 
+// What removed text does.
+typedef NS_ENUM(uint8_t, USDEffect) {
+    USDEffectDust = 0,
+    USDEffectVacuum = 1,
+    USDEffectShatter = 2,
+    USDEffectBurn = 3,
+    USDEffectConfetti = 4,
+    USDEffectSurprise = 5, // a different one each time
+};
+
 typedef struct {
     uint16_t session;
     USDPhase phase;
@@ -79,18 +89,19 @@ static inline BOOL USDUnpackAck(uint64_t v, USDAck *a) {
 typedef struct {
     BOOL enabled, haptics, wordSnap, undo, crumble, sounds, sentences;
     USDStyle style;
+    USDEffect effect;
     uint8_t color;       // 0 red, 1 blue, 2 purple, 3 orange, 4 green
     uint8_t sensitivity; // points of travel per character, 3...14
 } USDPrefs;
 
 static inline USDPrefs USDDefaultPrefs(void) {
-    return (USDPrefs){YES, YES, YES, YES, YES, NO, YES, USDStyleHighlight, 0, 7};
+    return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7};
 }
 
 static inline uint64_t USDPackPrefs(USDPrefs p) {
     return (USD_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
            (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) | ((uint64_t)p.style << 8) | ((uint64_t)p.color << 16) |
-           ((uint64_t)p.sensitivity << 24);
+           ((uint64_t)p.sensitivity << 24) | ((uint64_t)p.effect << 32);
 }
 
 static inline USDPrefs USDUnpackPrefs(uint64_t v) {
@@ -105,6 +116,7 @@ static inline USDPrefs USDUnpackPrefs(uint64_t v) {
     p.sentences = (v & 64) != 0;
     p.style = (USDStyle)((v >> 8) & 0xFF);
     p.color = (v >> 16) & 0xFF;
+    p.effect = (USDEffect)MIN((int)USDEffectSurprise, (int)((v >> 32) & 0xFF));
     p.sensitivity = MIN(14, MAX(3, (int)((v >> 24) & 0xFF)));
     return p;
 }
@@ -127,6 +139,7 @@ static inline USDPrefs USDStoredPrefs(void) {
     p.sentences = USDReadInt(CFSTR("sentences"), d.sentences) != 0;
     p.style = (USDStyle)USDReadInt(CFSTR("style"), d.style);
     p.color = (uint8_t)USDReadInt(CFSTR("color"), d.color);
+    p.effect = (USDEffect)MIN(USDEffectSurprise, MAX(0, USDReadInt(CFSTR("effect"), d.effect)));
     p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
     return p;
 }

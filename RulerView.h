@@ -10,4 +10,6 @@ UIColor *USDAccentColor(USDPrefs prefs);
 @property (nonatomic) BOOL sentences; // taking whole sentences
 - (instancetype)initWithFrame:(CGRect)frame thumbSize:(CGSize)size color:(UIColor *)color;
 - (void)showCount:(NSUInteger)count;
+- (void)appear; // grows out of the backspace key
+- (void)leave;  // slides home, fades and removes itself
 @end

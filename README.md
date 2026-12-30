@@ -14,8 +14,9 @@ Slide the backspace key to take words back.
 | Slide your finger down while scrubbing | Takes whole sentences |
 | Swipe up from backspace | Restores the last scrubbed text; again for older ones, up to 10 |
 
-Removed text can crumble into dust, and Settings counts what you have taken back.
-Sounds are off until you turn them on.
+You can also hold backspace first and slide left afterwards. Removed text turns to
+dust, is vacuumed into the key, shatters, burns or becomes confetti. Settings
+counts what you have taken back.
 
 ## Building
 
@@ -32,7 +33,8 @@ newer devices.
 
 - `Scrubber.m` runs where the keyboard is drawn: gesture, ruler, haptics.
 - `TextEngine.m` runs in the app: marking, deleting, restoring.
-- `Crumble.m` draws the dust.
+- `Crumble.m` draws the animations, `Sounds.m` makes and plays the sounds (in the app).
+- `Sounds.m` writes its three small sounds to the app's temporary folder.
 - `Shared.h` is the link between them. From iOS 17 they are separate processes,
   so they exchange small Darwin notification states. No text is ever sent, only
   a character count.

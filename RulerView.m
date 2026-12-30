@@ -16,6 +16,7 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     CAShapeLayer *_ticks, *_fillTicks;
     UIImageView *_icon;
     UILabel *_label;
+    NSUInteger _shown;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame thumbSize:(CGSize)size color:(UIColor *)color {
@@ -91,10 +92,38 @@ UIColor *USDAccentColor(USDPrefs prefs) {
                           withConfiguration:config];
 }
 
+- (void)popThumb {
+    _thumb.transform = CGAffineTransformMakeScale(1.22, 1.22);
+    [UIView animateWithDuration:0.35 delay:0 usingSpringWithDamping:0.45 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ self->_thumb.transform = CGAffineTransformIdentity; } completion:nil];
+}
+
+- (void)appear {
+    CGFloat width = self.bounds.size.width;
+    _track.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.2, 1), CGAffineTransformMakeTranslation(width * 0.4, 0));
+    self.alpha = 0;
+    [UIView animateWithDuration:0.1 animations:^{ self.alpha = 1; }];
+    [UIView animateWithDuration:0.38 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ self->_track.transform = CGAffineTransformIdentity; } completion:nil];
+    [self popThumb];
+}
+
+- (void)leave {
+    [self showCount:0];
+    [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.8 initialSpringVelocity:0
+                        options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ self.thumbX = self.bounds.size.width; } completion:nil];
+    [UIView animateWithDuration:0.13 delay:0.13 options:UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{ self.alpha = 0; } completion:^(BOOL done) { [self removeFromSuperview]; }];
+}
+
 - (void)setCancelling:(BOOL)cancelling {
     if (_cancelling == cancelling) return;
     _cancelling = cancelling;
     [self updateIcon];
+    [self popThumb];
     [UIView animateWithDuration:0.15 animations:^{
         self->_thumb.backgroundColor = cancelling ? UIColor.systemGrayColor : self->_color;
         self->_fill.alpha = cancelling ? 0.25 : 1;
@@ -105,6 +134,7 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     if (_sentences == sentences) return;
     _sentences = sentences;
     [self updateIcon];
+    [self popThumb];
 }
 
 - (void)setThumbX:(CGFloat)x {
@@ -120,9 +150,14 @@ UIColor *USDAccentColor(USDPrefs prefs) {
 }
 
 - (void)showCount:(NSUInteger)count {
+    if (count && count != _shown) { // the number bumps as it changes
+        _label.transform = CGAffineTransformMakeScale(1.2, 1.2);
+        [UIView animateWithDuration:0.14 delay:0 options:UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{ self->_label.transform = CGAffineTransformIdentity; } completion:nil];
+    }
+    _shown = count;
     _label.text = count ? [NSString stringWithFormat:@"−%lu", (unsigned long)count] : nil;
-    [_label sizeToFit];
-    CGSize size = _label.bounds.size;
+    CGSize size = [_label sizeThatFits:CGSizeMake(200, 40)];
     _label.bounds = count ? CGRectMake(0, 0, size.width + 10, size.height + 4) : CGRectZero;
     [self placeLabel];
 }

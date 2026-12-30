@@ -9,10 +9,16 @@
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDColorCell</string><key>height</key><integer>64</integer></dict>
 <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Speed</string><key>footerText</key><string>Faster removes more text for the same movement.</string></dict>
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDSpeedCell</string><key>height</key><integer>56</integer></dict>
-<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Gestures</string><key>footerText</key><string>Fast drags take whole words, slow drags take single letters. Swipe up from backspace to bring back the last text you removed. Passwords are never kept.</string></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Gestures</string><key>footerText</key><string>Fast drags take whole words. While dragging, slide your finger down to take whole sentences, or up to cancel. Swipe up from backspace to bring text back, and again for older text, up to 10 times. Passwords are never kept.</string></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>wordSnap</string><key>label</key><string>Snap to Words</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sentences</string><key>label</key><string>Slide Down for Sentences</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>undo</string><key>label</key><string>Swipe Up to Restore</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Effects</string><key>footerText</key><string>Crumble turns removed text into dust. Sounds stay quiet in silent mode.</string></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>crumble</string><key>label</key><string>Crumble</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sounds</string><key>label</key><string>Sounds</string><key>default</key><false/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>haptics</string><key>label</key><string>Haptics</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Taken Back So Far</string><key>footerText</key><string>Only the numbers are kept, never what you wrote.</string></dict>
+<dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDCounterCell</string><key>height</key><integer>84</integer></dict>
 <dict><key>cell</key><string>PSGroupCell</string></dict>
 <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Reset Settings</string><key>action</key><string>resetSettings</string></dict>
 </array></dict></plist>

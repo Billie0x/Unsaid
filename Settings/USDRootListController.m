@@ -1,4 +1,3 @@
-#import <Preferences/PSControlTableCell.h>
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
 #import "USDHeaderView.h"
@@ -67,19 +66,6 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 // The page takes on the color chosen for the ruler.
 - (void)tint {
     self.view.tintColor = USDAccent();
-    for (UITableViewCell *cell in self.table.visibleCells) [self tintCell:cell];
-}
-
-- (void)tintCell:(UITableViewCell *)cell {
-    if (![cell respondsToSelector:@selector(control)]) return;
-    id control = [(PSControlTableCell *)cell control];
-    if ([control isKindOfClass:UISwitch.class]) [control setOnTintColor:USDAccent()];
-}
-
-- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
-    UITableViewCell *cell = [super tableView:table cellForRowAtIndexPath:path];
-    [self tintCell:cell];
-    return cell;
 }
 
 - (NSArray *)specifiers {

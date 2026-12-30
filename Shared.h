@@ -104,11 +104,8 @@ static inline NSInteger USDReadInt(CFStringRef key, NSInteger fallback) {
     return [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : fallback;
 }
 
-// Only SpringBoard and Settings call this; both may read the preferences.
-static inline void USDPublishPrefs(void) {
-    static int token = NOTIFY_TOKEN_INVALID;
-    if (token == NOTIFY_TOKEN_INVALID &&
-        notify_register_check(USD_NOTE_PREFS, &token) != NOTIFY_STATUS_OK) return;
+// Only SpringBoard and Settings call these; both may read the preferences.
+static inline USDPrefs USDStoredPrefs(void) {
     CFPreferencesAppSynchronize(CFSTR(USD_DOMAIN));
     USDPrefs d = USDDefaultPrefs(), p;
     p.enabled = USDReadInt(CFSTR("enabled"), d.enabled) != 0;
@@ -118,5 +115,12 @@ static inline void USDPublishPrefs(void) {
     p.style = (USDStyle)USDReadInt(CFSTR("style"), d.style);
     p.color = (uint8_t)USDReadInt(CFSTR("color"), d.color);
     p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
-    notify_set_state(token, USDPackPrefs(p));
+    return p;
+}
+
+static inline void USDPublishPrefs(void) {
+    static int token = NOTIFY_TOKEN_INVALID;
+    if (token == NOTIFY_TOKEN_INVALID &&
+        notify_register_check(USD_NOTE_PREFS, &token) != NOTIFY_STATUS_OK) return;
+    notify_set_state(token, USDPackPrefs(USDStoredPrefs()));
 }

@@ -1,0 +1,12 @@
+#import <UIKit/UIKit.h>
+#import "Shared.h"
+
+UIColor *USDAccentColor(USDPrefs prefs);
+
+// The ruler with the backspace thumb. Used by the keyboard and by the demo in Settings.
+@interface USDRulerView : UIView
+@property (nonatomic) CGFloat thumbX; // centre of the thumb
+@property (nonatomic) BOOL cancelling;
+- (instancetype)initWithFrame:(CGRect)frame thumbSize:(CGSize)size color:(UIColor *)color;
+- (void)showCount:(NSUInteger)count;
+@end

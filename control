@@ -1,9 +1,9 @@
 Package: com.unsaid.tweak
 Name: Unsaid
-Version: 0.1.0
+Version: 0.2.0
 Architecture: iphoneos-arm
 Description: Slide the backspace key to take words back. Drag left to mark text, drag right to keep it, let go to delete.
-Maintainer: Unsaid
-Author: Unsaid
+Maintainer: Billie
+Author: Billie
 Section: Tweaks
 Depends: firmware (>= 15.0), mobilesubstrate, preferenceloader

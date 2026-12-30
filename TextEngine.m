@@ -1,4 +1,5 @@
 #import "TextEngine.h"
+#import "RulerView.h"
 
 static const NSInteger kWindow = 4000;  // most characters one scrub can reach
 static const NSInteger kBlindMax = 500; // cap where the text cannot be read
@@ -10,16 +11,6 @@ USDPrefs USDCurrentPrefs(void) {
     uint64_t state = 0;
     notify_get_state(token, &state);
     return USDUnpackPrefs(state);
-}
-
-UIColor *USDAccentColor(USDPrefs prefs) {
-    switch (prefs.color) {
-        case 1: return UIColor.systemBlueColor;
-        case 2: return UIColor.systemPurpleColor;
-        case 3: return UIColor.systemOrangeColor;
-        case 4: return UIColor.systemGreenColor;
-        default: return UIColor.systemRedColor;
-    }
 }
 
 #pragma mark - First responder

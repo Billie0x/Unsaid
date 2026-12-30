@@ -2,7 +2,6 @@
 #import "Shared.h"
 
 USDPrefs USDCurrentPrefs(void);
-UIColor *USDAccentColor(USDPrefs prefs);
 
 // App half: marks, deletes and restores text in the focused field.
 @interface USDTextEngine : NSObject

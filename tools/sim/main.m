@@ -3,6 +3,8 @@
 #import <dlfcn.h>
 #import <objc/message.h>
 #import "../../RulerView.h"
+#import "../../Scrubber.h"
+#import "../../Sounds.h"
 #import "../../TextEngine.h"
 
 static int failures;
@@ -16,6 +18,10 @@ static void check(NSString *what, NSString *got, NSString *want) {
 
 static void drag(uint16_t session, USDPhase phase, uint16_t count, USDSnap snap) {
     [USDTextEngine.shared handle:(USDMessage){session, phase, snap, count}];
+}
+
+static void save(NSString *key, id value) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value, CFSTR(USD_DOMAIN));
 }
 
 static void put(UITextView *view, NSString *text, NSUInteger cursor) {
@@ -100,9 +106,15 @@ static void runTests(UIView *root) {
 
     USDPrefs prefs = USDDefaultPrefs(), back;
     prefs.sounds = YES;
+    prefs.effect = USDEffectBurn;
     prefs.crumble = prefs.sentences = NO;
     back = USDUnpackPrefs(USDPackPrefs(prefs));
-    check(@"new settings survive the trip", [NSString stringWithFormat:@"%d%d%d%d", back.sounds, back.crumble, back.sentences, back.undo], @"1001");
+    check(@"new settings survive the trip", [NSString stringWithFormat:@"%d%d%d%d%d", back.sounds, back.crumble, back.sentences, back.undo, back.effect], @"10013");
+    check(@"iOS accepts the sounds", [NSString stringWithFormat:@"%d%d%d", USDSoundReady(USDSoundTick), USDSoundReady(USDSoundRemove), USDSoundReady(USDSoundRestore)], @"111");
+    NSString *starts = [NSString stringWithFormat:@"%ld%ld%ld%ld %ld%ld%ld%ld",
+        (long)USDDragDecision(-6, 3, NO, YES), (long)USDDragDecision(-14, 4, NO, YES), (long)USDDragDecision(-3, -16, NO, YES), (long)USDDragDecision(9, 12, NO, YES),
+        (long)USDDragDecision(-12, 2, YES, YES), (long)USDDragDecision(-26, 18, YES, YES), (long)USDDragDecision(4, -40, YES, YES), (long)USDDragDecision(-11, 14, NO, YES)];
+    check(@"slides start, also after holding", starts, @"0231 0202");
     USDMessage sent = {7, USDPhaseMove, USDSnapSentence, 42}, got = {0};
     USDUnpackMessage(USDPackMessage(sent), &got);
     check(@"sentence mode survives the trip", [NSString stringWithFormat:@"%d %d %d", got.session, got.snap, got.count], @"7 2 42");
@@ -138,10 +150,6 @@ static void runTests(UIView *root) {
     exit(failures ? 1 : 0);
 }
 
-static void save(NSString *key, id value) {
-    CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value, CFSTR(USD_DOMAIN));
-}
-
 static UIViewController *settingsPage(NSString *look) {
     NSString *path = @"/System/Library/PrivateFrameworks/Preferences.framework/Preferences";
     if (!dlopen(path.UTF8String, RTLD_NOW | RTLD_GLOBAL) &&
@@ -160,15 +168,20 @@ static UIViewController *settingsPage(NSString *look) {
 }
 
 // Removes some text in slow motion, so a picture catches the dust in the air.
-static void showDust(UIView *root) {
+static void showEffect(UIView *root, NSInteger effect) {
+    save(@"effect", @(effect));
+    USDPublishPrefs();
     UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 140, root.bounds.size.width - 40, 220)];
     view.font = [UIFont systemFontOfSize:26];
     [root addSubview:view];
     [USDTextEngine.shared start];
     [view becomeFirstResponder];
     put(view, @"Wow that's an amazing keyboard", 30);
-    view.window.layer.speed = 0.06;
-    drag(1, USDPhaseCommit, 16, USDSnapNone);
+    // The pictures are of the last frame drawn, so let the text appear first.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        view.window.layer.speed = 0.07;
+        drag(1, USDPhaseCommit, 16, USDSnapNone);
+    });
 }
 
 static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
@@ -183,19 +196,20 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = UIColor.systemBackgroundColor;
     BOOL test = [look isEqualToString:@"test"];
-    BOOL dust = [look isEqualToString:@"dust"];
+    NSUInteger effect = [@[@"dust", @"vacuum", @"shatter", @"burn", @"confetti"] indexOfObject:look];
+    BOOL dust = effect != NSNotFound;
     UIViewController *page = test || dust ? [UIViewController new] : settingsPage(look);
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:page];
     self.window.overrideUserInterfaceStyle = [look isEqualToString:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     [self.window makeKeyAndVisible];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (test) { runTests(page.view); return; }
-        if (dust) { showDust(page.view); return; }
+        if (dust) { showEffect(page.view, effect); return; }
         UITableView *table = part(page, @"table");
         if ([look isEqualToString:@"bottom"]) {
             [table setContentOffset:CGPointMake(0, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.size.height) animated:NO];
         } else if ([look isEqualToString:@"middle"]) {
-            [table setContentOffset:CGPointMake(0, 420) animated:NO];
+            [table setContentOffset:CGPointMake(0, 560) animated:NO];
         } else {
             id header = part(page, @"_header");
             ((void (*)(id, SEL, NSUInteger))objc_msgSend)(header, NSSelectorFromString(@"showMarked:"), 16);

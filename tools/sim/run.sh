@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 OUT="$1"; APP="$OUT/build/Host.app"; ID=com.unsaid.simhost
 mkdir -p "$APP/UnsaidSettings.bundle"
 CC="xcrun --sdk iphonesimulator clang -target $(uname -m)-apple-ios15.0-simulator -fobjc-arc -fmodules -Wall"
-$CC -o "$APP/Host" tools/sim/main.m TextEngine.m RulerView.m -framework UIKit -framework QuartzCore
+$CC -o "$APP/Host" tools/sim/main.m TextEngine.m RulerView.m Crumble.m -framework UIKit -framework QuartzCore
 $CC -bundle -Wl,-undefined,dynamic_lookup -DUSDRulerView=USDSettingsRulerView -Itools/sim -o "$APP/UnsaidSettings.bundle/UnsaidSettings" \
     Settings/*.m -framework UIKit -framework QuartzCore
 cp Settings/Resources/* "$APP/UnsaidSettings.bundle/"
@@ -32,7 +32,7 @@ xcrun simctl launch --console-pty "$PHONE" $ID test > "$OUT/tests.txt" 2>&1 & te
 wait $test || true
 cat "$OUT/tests.txt"
 grep -q "RESULT all passed" "$OUT/tests.txt" || status=1
-for look in top bottom light purple; do
+for look in top middle bottom light purple dust; do
     xcrun simctl launch --terminate-running-process --stdout="$OUT/$look.log" "$PHONE" $ID $look
     sleep 6
     xcrun simctl io "$PHONE" screenshot "$OUT/$look.png"

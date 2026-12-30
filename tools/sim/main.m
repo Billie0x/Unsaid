@@ -14,8 +14,8 @@ static void check(NSString *what, NSString *got, NSString *want) {
            ok ? "" : [NSString stringWithFormat:@" expected \"%@\"", want].UTF8String);
 }
 
-static void drag(uint16_t session, USDPhase phase, uint16_t count, BOOL words) {
-    [USDTextEngine.shared handle:(USDMessage){session, phase, words, count}];
+static void drag(uint16_t session, USDPhase phase, uint16_t count, USDSnap snap) {
+    [USDTextEngine.shared handle:(USDMessage){session, phase, snap, count}];
 }
 
 static void put(UITextView *view, NSString *text, NSUInteger cursor) {
@@ -33,62 +33,104 @@ static void runTests(UIView *root) {
     NSString *line = @"Wow that's an amazing keyboard";
 
     put(view, line, line.length);
-    drag(1, USDPhaseMove, 5, NO);
+    drag(1, USDPhaseMove, 5, USDSnapNone);
     check(@"dragging alone removes nothing", view.text, line);
-    drag(1, USDPhaseCommit, 9, NO);
+    drag(1, USDPhaseCommit, 9, USDSnapNone);
     check(@"letters", view.text, @"Wow that's an amazing");
-    drag(2, USDPhaseUndo, 0, NO);
+    drag(2, USDPhaseUndo, 0, USDSnapNone);
     check(@"restore", view.text, line);
 
-    drag(3, USDPhaseMove, 2, YES);
-    drag(3, USDPhaseCommit, 2, YES);
+    drag(3, USDPhaseMove, 2, USDSnapWord);
+    drag(3, USDPhaseCommit, 2, USDSnapWord);
     check(@"whole word", view.text, @"Wow that's an amazing ");
-    drag(12, USDPhaseUndo, 0, NO);
+    drag(12, USDPhaseUndo, 0, USDSnapNone);
     check(@"restore a whole word", view.text, line);
     put(view, @"one two three", 7);
-    drag(13, USDPhaseCommit, 3, NO);
+    drag(13, USDPhaseCommit, 3, USDSnapNone);
     check(@"word in the middle", view.text, @"one  three");
     put(view, @"one two ", 8);
-    drag(14, USDPhaseCommit, 1, NO);
+    drag(14, USDPhaseCommit, 1, USDSnapNone);
     check(@"only a space", view.text, @"one two");
 
     put(view, line, line.length);
-    drag(4, USDPhaseMove, 12, NO);
-    drag(4, USDPhaseMove, 0, NO);
-    drag(4, USDPhaseCommit, 0, NO);
+    drag(4, USDPhaseMove, 12, USDSnapNone);
+    drag(4, USDPhaseMove, 0, USDSnapNone);
+    drag(4, USDPhaseCommit, 0, USDSnapNone);
     check(@"dragging back keeps it", view.text, line);
-    drag(5, USDPhaseMove, 12, NO);
-    drag(5, USDPhaseCancel, 0, NO);
+    drag(5, USDPhaseMove, 12, USDSnapNone);
+    drag(5, USDPhaseCancel, 0, USDSnapNone);
     check(@"cancel", view.text, line);
     check(@"cursor after cancel", NSStringFromRange(view.selectedRange), NSStringFromRange(NSMakeRange(line.length, 0)));
 
     put(view, @"hi 👨‍👩‍👧‍👦🇪🇬é", @"hi 👨‍👩‍👧‍👦🇪🇬é".length);
-    drag(6, USDPhaseCommit, 2, NO);
+    drag(6, USDPhaseCommit, 2, USDSnapNone);
     check(@"emoji stay whole", view.text, @"hi 👨‍👩‍👧‍👦");
 
     put(view, @"keep this end", 9);
-    drag(7, USDPhaseCommit, 5, NO);
+    drag(7, USDPhaseCommit, 5, USDSnapNone);
     check(@"from the middle", view.text, @"keep end");
-    drag(7, USDPhaseCommit, 5, NO);
+    drag(7, USDPhaseCommit, 5, USDSnapNone);
     check(@"a repeated message does nothing", view.text, @"keep end");
     put(view, @"short", 5);
-    drag(8, USDPhaseCommit, 900, NO);
+    drag(8, USDPhaseCommit, 900, USDSnapNone);
     check(@"past the start", view.text, @"");
+
+    int stat = 0;
+    uint64_t counted = 0;
+    notify_register_check(USD_NOTE_STAT, &stat);
+    NSString *story = @"Hi there. How are you? I am fine";
+    put(view, story, story.length);
+    drag(20, USDPhaseCommit, 2, USDSnapSentence);
+    check(@"whole sentence", view.text, @"Hi there. How are you? ");
+    notify_get_state(stat, &counted);
+    check(@"counter gets letters and words", @(counted).stringValue, @(USDPackStat(20, 9, 3)).stringValue);
+    drag(21, USDPhaseCommit, 4, USDSnapSentence);
+    check(@"the sentence before", view.text, @"Hi there. ");
+    drag(22, USDPhaseCommit, 6, USDSnapNone);
+    check(@"then letters", view.text, @"Hi t");
+    drag(23, USDPhaseUndo, 0, USDSnapNone);
+    drag(24, USDPhaseUndo, 0, USDSnapNone);
+    check(@"restore twice", view.text, @"Hi there. How are you? ");
+    drag(25, USDPhaseUndo, 0, USDSnapNone);
+    check(@"restore three times", view.text, story);
+    put(view, @"abcdefghijklmno", 15);
+    for (uint16_t i = 0; i < 12; i++) drag(30 + i, USDPhaseCommit, 1, USDSnapNone);
+    for (uint16_t i = 0; i < 12; i++) drag(50 + i, USDPhaseUndo, 0, USDSnapNone);
+    check(@"history stops at ten", view.text, @"abcdefghijklm" );
+
+    USDPrefs prefs = USDDefaultPrefs(), back;
+    prefs.sounds = YES;
+    prefs.crumble = prefs.sentences = NO;
+    back = USDUnpackPrefs(USDPackPrefs(prefs));
+    check(@"new settings survive the trip", [NSString stringWithFormat:@"%d%d%d%d", back.sounds, back.crumble, back.sentences, back.undo], @"1001");
+    USDMessage sent = {7, USDPhaseMove, USDSnapSentence, 42}, got = {0};
+    USDUnpackMessage(USDPackMessage(sent), &got);
+    check(@"sentence mode survives the trip", [NSString stringWithFormat:@"%d %d %d", got.session, got.snap, got.count], @"7 2 42");
+    for (NSString *key in @[@"totalLetters", @"totalWords", @"totalSwipes"])
+        CFPreferencesSetAppValue((__bridge CFStringRef)key, NULL, CFSTR(USD_DOMAIN));
+    USDCountStat(USDPackStat(1, 9, 3));
+    USDCountStat(USDPackStat(2, 4, 1));
+    check(@"totals add up", [NSString stringWithFormat:@"%ld %ld %ld", (long)USDReadInt(CFSTR("totalLetters"), 0),
+        (long)USDReadInt(CFSTR("totalWords"), 0), (long)USDReadInt(CFSTR("totalSwipes"), 0)], @"13 4 2");
 
     [field becomeFirstResponder];
     field.text = @"one two";
-    drag(9, USDPhaseCommit, 4, NO);
+    drag(9, USDPhaseCommit, 4, USDSnapNone);
     check(@"single-line field", field.text, @"one");
     field.text = @"one two";
     [field becomeFirstResponder];
-    drag(15, USDPhaseCommit, 3, NO);
+    drag(15, USDPhaseCommit, 3, USDSnapNone);
     check(@"whole word in a single-line field", field.text, @"one ");
     field.secureTextEntry = YES;
     field.text = @"secret";
     [field becomeFirstResponder];
-    drag(10, USDPhaseCommit, 3, NO);
+    notify_get_state(stat, &counted);
+    drag(10, USDPhaseCommit, 3, USDSnapNone);
     NSString *left = field.text;
-    drag(11, USDPhaseUndo, 0, NO);
+    uint64_t after = 0;
+    notify_get_state(stat, &after);
+    check(@"passwords are never counted", @(after).stringValue, @(counted).stringValue);
+    drag(11, USDPhaseUndo, 0, USDSnapNone);
     check(@"passwords are never restored", field.text, left);
 
     printf(failures ? "RESULT %d failed\n" : "RESULT all passed\n", failures);
@@ -109,9 +151,24 @@ static UIViewController *settingsPage(NSString *look) {
     if (![bundle loadAndReturnError:&error]) printf("no page: %s\n", error.description.UTF8String);
     save(@"color", [look isEqualToString:@"purple"] ? @2 : nil);
     save(@"style", [look isEqualToString:@"purple"] ? @1 : nil);
+    save(@"totalLetters", @12408);
+    save(@"totalWords", @2316);
+    save(@"totalSwipes", @871);
     UIViewController *page = [NSClassFromString(@"USDRootListController") new];
     page.title = @"Unsaid";
     return page;
+}
+
+// Removes some text in slow motion, so a picture catches the dust in the air.
+static void showDust(UIView *root) {
+    UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 140, root.bounds.size.width - 40, 220)];
+    view.font = [UIFont systemFontOfSize:26];
+    [root addSubview:view];
+    [USDTextEngine.shared start];
+    [view becomeFirstResponder];
+    put(view, @"Wow that's an amazing keyboard", 30);
+    view.window.layer.speed = 0.06;
+    drag(1, USDPhaseCommit, 16, USDSnapNone);
 }
 
 static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
@@ -126,15 +183,19 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = UIColor.systemBackgroundColor;
     BOOL test = [look isEqualToString:@"test"];
-    UIViewController *page = test ? [UIViewController new] : settingsPage(look);
+    BOOL dust = [look isEqualToString:@"dust"];
+    UIViewController *page = test || dust ? [UIViewController new] : settingsPage(look);
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:page];
     self.window.overrideUserInterfaceStyle = [look isEqualToString:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     [self.window makeKeyAndVisible];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (test) { runTests(page.view); return; }
+        if (dust) { showDust(page.view); return; }
         UITableView *table = part(page, @"table");
         if ([look isEqualToString:@"bottom"]) {
             [table setContentOffset:CGPointMake(0, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.size.height) animated:NO];
+        } else if ([look isEqualToString:@"middle"]) {
+            [table setContentOffset:CGPointMake(0, 420) animated:NO];
         } else {
             id header = part(page, @"_header");
             ((void (*)(id, SEL, NSUInteger))objc_msgSend)(header, NSSelectorFromString(@"showMarked:"), 16);

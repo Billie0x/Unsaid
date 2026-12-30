@@ -1,5 +1,6 @@
 #import "../Crumble.h"
 #import "../RulerView.h"
+#import "../Sounds.h"
 
 // Posted when a setting changes, so the demo and the pickers can redraw.
 extern NSNotificationName const USDSettingsChanged;

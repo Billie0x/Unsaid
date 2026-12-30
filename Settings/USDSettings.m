@@ -1,6 +1,7 @@
 #import "USDSettings.h"
 #import "../Crumble.m"
 #import "../RulerView.m"
+#import "../Sounds.m"
 
 NSNotificationName const USDSettingsChanged = @"USDSettingsChanged";
 

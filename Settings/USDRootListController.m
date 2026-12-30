@@ -92,6 +92,7 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
     NSString *key = [specifier propertyForKey:@"key"];
     if (key) USDSave(key, value);
+    if ([key isEqualToString:@"sounds"] && [value boolValue]) USDPlay(USDSoundRemove); // hear it straight away
 }
 
 - (void)resetSettings {
@@ -99,7 +100,7 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
         message:@"Every setting goes back to how it was at first. Your counter stays." preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
-        for (NSString *key in @[@"enabled", @"style", @"color", @"sensitivity", @"wordSnap", @"undo", @"haptics", @"sentences", @"crumble", @"sounds"]) USDSave(key, nil);
+        for (NSString *key in @[@"enabled", @"style", @"color", @"sensitivity", @"wordSnap", @"undo", @"haptics", @"sentences", @"crumble", @"effect", @"sounds"]) USDSave(key, nil);
         [self reloadSpecifiers];
     }]];
     [self presentViewController:alert animated:YES completion:nil];

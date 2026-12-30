@@ -98,8 +98,128 @@
 
 @end
 
-#pragma mark - Counter
+#pragma mark - Animation
 
+@interface USDEffectTile : UIControl
+@property (nonatomic) USDEffect effect;
+@end
+
+@implementation USDEffectTile {
+    UIImageView *_symbol;
+    UILabel *_name;
+}
+
+- (instancetype)initWithEffect:(USDEffect)effect name:(NSString *)name symbol:(NSString *)symbol {
+    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    _effect = effect;
+    self.layer.cornerRadius = 14;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.borderWidth = 2;
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightSemibold];
+    _symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:config]];
+    _symbol.contentMode = UIViewContentModeCenter;
+    _name = [UILabel new];
+    _name.text = name;
+    _name.textAlignment = NSTextAlignmentCenter;
+    _name.adjustsFontSizeToFitWidth = YES;
+    [self addSubview:_symbol];
+    [self addSubview:_name];
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = name;
+    [self refresh];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.bounds.size;
+    _symbol.frame = CGRectMake(6, 9, size.width - 12, size.height - 38);
+    _name.frame = CGRectMake(4, size.height - 26, size.width - 8, 18);
+}
+
+- (void)refresh {
+    USDPrefs prefs = USDStoredPrefs();
+    BOOL chosen = prefs.effect == _effect;
+    UIColor *accent = USDAccentColor(prefs);
+    _symbol.tintColor = chosen ? accent : UIColor.labelColor;
+    _name.font = [UIFont systemFontOfSize:13 weight:chosen ? UIFontWeightSemibold : UIFontWeightRegular];
+    _name.textColor = chosen ? accent : UIColor.secondaryLabelColor;
+    self.backgroundColor = chosen ? [accent colorWithAlphaComponent:0.13] : UIColor.tertiarySystemFillColor;
+    self.layer.borderColor = (chosen ? accent : UIColor.clearColor).CGColor;
+    self.accessibilityTraits = UIAccessibilityTraitButton | (chosen ? UIAccessibilityTraitSelected : 0);
+}
+
+// The symbol goes the way removed text will, then comes back.
+- (void)play {
+    UIWindow *window = self.window;
+    CGRect area = [self convertRect:CGRectInset(_symbol.frame, MAX(0, _symbol.frame.size.width / 2 - 24), 0) toView:nil];
+    CGPoint target = CGPointMake(CGRectGetMaxX(window.bounds) - 26, CGRectGetMaxY(window.bounds) - 40);
+    USDPlayRemoval(window, @[[NSValue valueWithCGRect:area]], _effect, USDAccent(), target);
+    _symbol.alpha = 0;
+    _symbol.transform = CGAffineTransformMakeScale(0.4, 0.4);
+    [UIView animateWithDuration:0.45 delay:0.6 usingSpringWithDamping:0.6 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        self->_symbol.alpha = 1;
+        self->_symbol.transform = CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+@end
+
+@interface USDEffectCell : PSTableCell
+@end
+
+@implementation USDEffectCell {
+    NSArray<USDEffectTile *> *_tiles;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    _tiles = @[[[USDEffectTile alloc] initWithEffect:USDEffectDust name:@"Dust" symbol:@"sparkles"],
+               [[USDEffectTile alloc] initWithEffect:USDEffectVacuum name:@"Vacuum" symbol:@"tornado"],
+               [[USDEffectTile alloc] initWithEffect:USDEffectShatter name:@"Shatter" symbol:@"square.grid.3x3.fill"],
+               [[USDEffectTile alloc] initWithEffect:USDEffectBurn name:@"Burn" symbol:@"flame.fill"],
+               [[USDEffectTile alloc] initWithEffect:USDEffectConfetti name:@"Confetti" symbol:@"gift.fill"],
+               [[USDEffectTile alloc] initWithEffect:USDEffectSurprise name:@"Surprise" symbol:@"shuffle"]];
+    for (USDEffectTile *tile in _tiles) {
+        [tile addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:tile];
+    }
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
+    [self refresh];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.contentView.bounds.size;
+    const CGFloat edge = 12, gap = 8;
+    CGFloat w = (size.width - 2 * edge - 2 * gap) / 3, h = (size.height - 2 * edge - gap) / 2;
+    [_tiles enumerateObjectsUsingBlock:^(USDEffectTile *tile, NSUInteger i, BOOL *stop) {
+        tile.frame = CGRectMake(edge + (i % 3) * (w + gap), edge + (i / 3) * (h + gap), w, h);
+        [self.contentView bringSubviewToFront:tile];
+    }];
+}
+
+- (void)tapped:(USDEffectTile *)tile {
+    if (USDStoredPrefs().haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
+    USDSave(@"effect", @(tile.effect));
+    if (USDStoredPrefs().sounds) USDPlay(USDSoundRemove);
+    [tile play];
+}
+
+- (void)refresh {
+    BOOL on = USDStoredPrefs().crumble;
+    for (USDEffectTile *tile in _tiles) {
+        [tile refresh];
+        tile.alpha = on ? 1 : 0.4;
+        tile.enabled = on;
+    }
+}
+
+@end
+
+#pragma mark - Counter
 @interface USDCounterCell : PSTableCell
 @end
 

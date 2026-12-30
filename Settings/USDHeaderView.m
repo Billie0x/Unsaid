@@ -144,7 +144,8 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     CGFloat kept = [[kSentence substringToIndex:kSentence.length - _marked] sizeWithAttributes:font].width;
     CGFloat scale = MIN(1, _text.bounds.size.width / all.width), height = all.height * scale;
     CGRect rect = CGRectMake(kept * scale, (_text.bounds.size.height - height) / 2, (all.width - kept) * scale, height);
-    USDCrumble(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], USDAccentColor(_prefs));
+    CGPoint target = [_ruler convertPoint:CGPointMake(_ruler.bounds.size.width - kKeyWidth / 2, kRulerHeight / 2) toView:nil];
+    USDPlayRemoval(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], _prefs.effect, USDAccentColor(_prefs), target);
 }
 
 - (void)dragged:(UIPanGestureRecognizer *)pan {
@@ -155,6 +156,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
         NSUInteger count = MIN(kSentence.length, (NSUInteger)(travel / _prefs.sensitivity));
         if (count == _marked) return;
         if (_prefs.haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
+        if (_prefs.sounds) USDPlay(USDSoundTick);
         [self showMarked:count];
         return;
     }
@@ -162,6 +164,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     NSUInteger kept = kSentence.length - (pan.state == UIGestureRecognizerStateEnded ? _marked : 0);
     BOOL removed = kept < kSentence.length;
     if (removed) [self crumbleMarked];
+    if (removed && _prefs.sounds) USDPlay(USDSoundRemove);
     if (removed && _prefs.haptics) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     _text.attributedText = USDMarked([kSentence substringToIndex:kept], NSMakeRange(0, 0), _prefs, [UIFont systemFontOfSize:17], UIColor.whiteColor);
     [_ruler showCount:0];

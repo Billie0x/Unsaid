@@ -1,0 +1,27 @@
+# Test checklist
+
+Test one device per row to cover everything. Support ranges come from the
+Dopamine README. Check that your RootHide build supports your version.
+
+| # | iOS | Chip | Jailbreak | Why it matters |
+|---|---|---|---|---|
+| 1 | 15 or 16 | A8-A11 | rootless | Keyboard inside the app, arm64 |
+| 2 | 15 or 16 | A12+ | rootless | Keyboard inside the app, arm64e |
+| 3 | 17.0-17.3.1 | A12+ | rootless | Keyboard in its own process |
+| 4 | 18.0-18.7.1 | A8-A13 | rootless | Same, newer system |
+| 5 | 26.0-26.0.1 | A12-A13 | rootless | Newest system and keyboard design |
+| 6 | any supported | A12+ | RootHide | Different paths and settings access |
+
+On each device, in Notes, Messages, Safari and one App Store app:
+
+1. Type quickly. No missed letters, no delay.
+2. Tap backspace, then hold it. Deletes one, then repeats.
+3. Drag left from backspace. Ruler appears and text is marked.
+   If it does not appear on iOS 17+, the keyboard process is not loading the tweak.
+   If it appears but nothing is marked, the two halves are not talking.
+4. Drag back right, then let go. Only marked text is deleted.
+5. Scrub over emoji and flags. None are cut in half.
+6. Slide the finger up while scrubbing. Nothing is deleted.
+7. Swipe up from backspace. The last scrubbed text returns.
+8. Change the colour in Settings. It applies on the next scrub.
+9. In a password field, scrub, then swipe up. Nothing returns.

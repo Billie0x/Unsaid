@@ -1,0 +1,313 @@
+#import "TextEngine.h"
+
+static const NSInteger kWindow = 4000;  // most characters one scrub can reach
+static const NSInteger kBlindMax = 500; // cap where the text cannot be read
+
+USDPrefs USDCurrentPrefs(void) {
+    static int token = NOTIFY_TOKEN_INVALID;
+    if (token == NOTIFY_TOKEN_INVALID &&
+        notify_register_check(USD_NOTE_PREFS, &token) != NOTIFY_STATUS_OK) return USDDefaultPrefs();
+    uint64_t state = 0;
+    notify_get_state(token, &state);
+    return USDUnpackPrefs(state);
+}
+
+UIColor *USDAccentColor(USDPrefs prefs) {
+    switch (prefs.color) {
+        case 1: return UIColor.systemBlueColor;
+        case 2: return UIColor.systemPurpleColor;
+        case 3: return UIColor.systemOrangeColor;
+        case 4: return UIColor.systemGreenColor;
+        default: return UIColor.systemRedColor;
+    }
+}
+
+#pragma mark - First responder
+
+static __weak UIResponder *gFoundResponder;
+
+@interface UIResponder (Unsaid)
+- (void)usd_captureFirstResponder:(id)sender;
+@end
+
+@implementation UIResponder (Unsaid)
+- (void)usd_captureFirstResponder:(id)sender {
+    gFoundResponder = self;
+}
+@end
+
+static UIResponder<UITextInput> *USDFocusedInput(void) {
+    gFoundResponder = nil;
+    // An action sent to nil is delivered to the first responder.
+    [UIApplication.sharedApplication sendAction:@selector(usd_captureFirstResponder:) to:nil from:nil forEvent:nil];
+    UIResponder *found = gFoundResponder;
+    if (![found conformsToProtocol:@protocol(UITextInput)]) return nil;
+    if ([found isKindOfClass:UITextView.class] && !((UITextView *)found).isEditable) return nil;
+    return (UIResponder<UITextInput> *)found;
+}
+
+#pragma mark - Engine
+
+@implementation USDTextEngine {
+    int _scrubToken, _ackToken;
+    BOOL _keyboardIsOurs;
+
+    BOOL _active;
+    int _lastSession, _finishedSession;
+    __weak UIResponder<UITextInput> *_input;
+    UITextRange *_originalRange;
+    UITextPosition *_anchor;
+    NSString *_text; // text before the cursor; nil when it cannot be read
+    BOOL _windowReachesStart;
+    NSUInteger _markedLength; // UTF-16 units
+    CAShapeLayer *_overlay;
+
+    NSString *_lastDeleted;
+    __weak UIResponder *_lastDeletedFrom;
+}
+
++ (instancetype)shared {
+    static USDTextEngine *engine;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ engine = [self new]; });
+    return engine;
+}
+
+- (void)start {
+    _lastSession = _finishedSession = -1;
+    _ackToken = NOTIFY_TOKEN_INVALID;
+    notify_register_check(USD_NOTE_ACK, &_ackToken);
+
+    __weak typeof(self) weakSelf = self;
+    notify_register_dispatch(USD_NOTE_SCRUB, &_scrubToken, dispatch_get_main_queue(), ^(int token) {
+        USDTextEngine *engine = weakSelf;
+        uint64_t state = 0;
+        USDMessage message;
+        // Every UIKit process hears this. Only the one being typed in may act.
+        if (!engine || !engine->_keyboardIsOurs) return;
+        if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+        if (notify_get_state(token, &state) != NOTIFY_STATUS_OK || !USDUnpackMessage(state, &message)) return;
+        [engine handle:message];
+    });
+
+    for (NSNotificationName name in @[UIKeyboardWillShowNotification, UIKeyboardDidShowNotification,
+                                      UIKeyboardWillChangeFrameNotification]) {
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardChanged:) name:name object:nil];
+    }
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardGone:)
+                                               name:UIKeyboardDidHideNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appLeft:)
+                                               name:UIApplicationWillResignActiveNotification object:nil];
+}
+
+- (void)keyboardChanged:(NSNotification *)note {
+    NSNumber *local = note.userInfo[UIKeyboardIsLocalUserInfoKey];
+    _keyboardIsOurs = local.boolValue; // unknown means no: never edit the wrong app
+}
+
+- (void)keyboardGone:(NSNotification *)note {
+    _keyboardIsOurs = NO;
+    [self abandon];
+}
+
+- (void)appLeft:(NSNotification *)note {
+    [self abandon];
+    _lastDeleted = nil;
+}
+
+- (BOOL)canHandleLocally {
+    return USDFocusedInput() != nil;
+}
+
+- (void)handle:(USDMessage)m {
+    if (m.session == _finishedSession) return; // late or repeated message
+    if (m.phase == USDPhaseUndo) {
+        _finishedSession = m.session;
+        [self restoreLastDeletion];
+        return;
+    }
+    if (m.session != _lastSession) {
+        [self abandon];
+        _lastSession = m.session;
+        if (m.phase == USDPhaseCancel || ![self begin]) {
+            _finishedSession = m.session;
+            return;
+        }
+    }
+    if (!_active) return;
+
+    UIResponder<UITextInput> *input = _input;
+    if (!input || !input.isFirstResponder || m.phase == USDPhaseCancel) {
+        _finishedSession = m.session;
+        [self abandon];
+        return;
+    }
+    [self mark:m input:input];
+    if (m.phase == USDPhaseCommit) {
+        _finishedSession = m.session;
+        [self commit:m input:input];
+    }
+}
+
+- (BOOL)begin {
+    UIResponder<UITextInput> *input = USDFocusedInput();
+    if (!input) return NO;
+    // Finish any Chinese/Japanese composition so offsets refer to real text.
+    if (input.markedTextRange) [input unmarkText];
+
+    _input = input;
+    _text = nil;
+    _markedLength = 0;
+    _active = YES;
+    _originalRange = input.selectedTextRange;
+    _anchor = _originalRange.end;
+
+    UITextPosition *start = input.beginningOfDocument;
+    if (!_anchor || !start) return YES; // web view: carry on without a preview
+    NSInteger total = [input offsetFromPosition:start toPosition:_anchor];
+    if (total < 0) return YES;
+    NSInteger window = MIN(total, kWindow);
+    UITextPosition *from = [input positionFromPosition:_anchor offset:-window];
+    UITextRange *range = from ? [input textRangeFromPosition:from toPosition:_anchor] : nil;
+    NSString *text = range ? ([input textInRange:range] ?: @"") : nil;
+    // Offsets must match the string one for one or we would cut the wrong text.
+    if (text && (NSInteger)text.length == window) {
+        _text = text;
+        _windowReachesStart = window == total;
+    }
+    return YES;
+}
+
+- (UITextRange *)markedRangeFor:(UIResponder<UITextInput> *)input {
+    if (!_markedLength) return nil;
+    UITextPosition *from = [input positionFromPosition:_anchor offset:-(NSInteger)_markedLength];
+    return from ? [input textRangeFromPosition:from toPosition:_anchor] : nil;
+}
+
+- (void)mark:(USDMessage)m input:(UIResponder<UITextInput> *)input {
+    USDAck ack = {m.session, m.count, NO};
+    if (_text) {
+        // Step by whole visible characters, so an emoji is never cut in half.
+        NSUInteger index = _text.length, count = 0;
+        while (index > 0 && count < m.count) {
+            index = [_text rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
+            count++;
+        }
+        if (m.wordSnap && count > 0) {
+            NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+            while (index > 0 && ![space characterIsMember:[_text characterAtIndex:index - 1]]) {
+                index = [_text rangeOfComposedCharacterSequenceAtIndex:index - 1].location;
+                count++;
+            }
+        }
+        ack.count = (uint16_t)count;
+        ack.atStart = index == 0;
+        NSUInteger length = _text.length - index;
+        if (length != _markedLength) {
+            _markedLength = length;
+            [self drawIn:input];
+        }
+    } else if (m.count >= kBlindMax) {
+        ack.count = kBlindMax;
+        ack.atStart = YES;
+    }
+    notify_set_state(_ackToken, USDPackAck(ack));
+    notify_post(USD_NOTE_ACK);
+}
+
+- (void)drawIn:(UIResponder<UITextInput> *)input {
+    USDPrefs prefs = USDCurrentPrefs();
+    UITextRange *range = [self markedRangeFor:input];
+    if (prefs.style == USDStyleSelection) {
+        input.selectedTextRange = range ?: _originalRange;
+        return;
+    }
+    if (!range) {
+        [self clearOverlay];
+        return;
+    }
+
+    UIView *view = [input respondsToSelector:@selector(textInputView)] ? input.textInputView : nil;
+    if (!view && [input isKindOfClass:UIView.class]) view = (UIView *)input;
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    for (UITextSelectionRect *piece in [input selectionRectsForRange:range]) {
+        CGRect rect = piece.rect;
+        if (rect.size.width < 0.5 || CGRectIsNull(rect) || CGRectIsInfinite(rect)) continue;
+        if (prefs.style == USDStyleStrike) {
+            [path appendPath:[UIBezierPath bezierPathWithRect:
+                CGRectMake(rect.origin.x, CGRectGetMidY(rect), rect.size.width, 1.5)]];
+        } else {
+            [path appendPath:[UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:4]];
+        }
+    }
+    if (!view || path.empty) {
+        // This field will not say where its text is. Use the system selection.
+        [self clearOverlay];
+        input.selectedTextRange = range;
+        return;
+    }
+    if (!_overlay) {
+        _overlay = [CAShapeLayer layer];
+        _overlay.zPosition = 1000;
+    }
+    if (_overlay.superlayer != view.layer) [view.layer addSublayer:_overlay];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    UIColor *color = [USDAccentColor(prefs) resolvedColorWithTraitCollection:view.traitCollection];
+    _overlay.fillColor = [color colorWithAlphaComponent:prefs.style == USDStyleStrike ? 0.9 : 0.28].CGColor;
+    _overlay.path = path.CGPath;
+    [CATransaction commit];
+}
+
+- (void)clearOverlay {
+    [_overlay removeFromSuperlayer];
+    _overlay = nil;
+}
+
+- (void)commit:(USDMessage)m input:(UIResponder<UITextInput> *)input {
+    [self clearOverlay];
+    BOOL secure = [input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry;
+    if (_text) {
+        UITextRange *range = [self markedRangeFor:input];
+        if (range) {
+            // Passwords are never kept for undo.
+            _lastDeleted = secure ? nil : [_text substringFromIndex:_text.length - _markedLength];
+            _lastDeletedFrom = input;
+            input.selectedTextRange = range;
+            [input deleteBackward];
+        } else if (_originalRange) {
+            input.selectedTextRange = _originalRange;
+        }
+    } else {
+        _lastDeleted = nil;
+        for (NSInteger i = 0; i < MIN((NSInteger)m.count, kBlindMax); i++) [input deleteBackward];
+    }
+    [self reset];
+}
+
+- (void)abandon {
+    if (!_active) return;
+    [self clearOverlay];
+    UIResponder<UITextInput> *input = _input;
+    if (input && _text && _originalRange && _markedLength) input.selectedTextRange = _originalRange;
+    [self reset];
+}
+
+- (void)reset {
+    _active = NO;
+    _input = nil;
+    _originalRange = nil;
+    _anchor = nil;
+    _text = nil;
+    _markedLength = 0;
+}
+
+- (void)restoreLastDeletion {
+    UIResponder<UITextInput> *input = USDFocusedInput();
+    if (!input || !_lastDeleted.length || input != _lastDeletedFrom) return;
+    NSString *text = _lastDeleted;
+    _lastDeleted = nil;
+    [input insertText:text];
+}
+
+@end

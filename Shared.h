@@ -1,0 +1,122 @@
+// Shared by the keyboard half, the app half and the settings bundle.
+//
+// Since iOS 17 the keyboard is drawn in its own process, so the half that sees
+// the finger and the half that owns the text cannot call each other. They talk
+// through Darwin notifications, each carrying one 64-bit state value. Every
+// message holds the whole current state, so a dropped message is harmless.
+#import <Foundation/Foundation.h>
+#import <notify.h>
+
+#define USD_DOMAIN "com.unsaid.tweak"
+#define USD_NOTE_SCRUB USD_DOMAIN ".scrub"   // keyboard -> app
+#define USD_NOTE_ACK USD_DOMAIN ".ack"       // app -> keyboard
+#define USD_NOTE_PREFS USD_DOMAIN ".prefs"   // state = packed settings
+#define USD_NOTE_RELOAD USD_DOMAIN ".reload" // settings changed on disk
+
+typedef NS_ENUM(uint8_t, USDPhase) {
+    USDPhaseMove = 1,
+    USDPhaseCommit = 2,
+    USDPhaseCancel = 3,
+    USDPhaseUndo = 4,
+};
+
+typedef NS_ENUM(uint8_t, USDStyle) {
+    USDStyleHighlight = 0,
+    USDStyleStrike = 1,
+    USDStyleSelection = 2,
+};
+
+typedef struct {
+    uint16_t session;
+    USDPhase phase;
+    BOOL wordSnap;
+    uint16_t count; // characters, counted back from the cursor
+} USDMessage;
+
+#define USD_MAGIC 0xB5ULL
+
+static inline uint64_t USDPackMessage(USDMessage m) {
+    return (USD_MAGIC << 56) | ((uint64_t)m.session << 32) | ((uint64_t)m.phase << 24) |
+           ((uint64_t)(m.wordSnap ? 1 : 0) << 16) | m.count;
+}
+
+static inline BOOL USDUnpackMessage(uint64_t v, USDMessage *m) {
+    if ((v >> 56) != USD_MAGIC) return NO;
+    m->session = (v >> 32) & 0xFFFF;
+    m->phase = (USDPhase)((v >> 24) & 0xFF);
+    m->wordSnap = (v >> 16) & 1;
+    m->count = v & 0xFFFF;
+    return m->phase >= USDPhaseMove && m->phase <= USDPhaseUndo;
+}
+
+typedef struct {
+    uint16_t session;
+    uint16_t count; // characters really marked
+    BOOL atStart;   // nothing left to mark
+} USDAck;
+
+static inline uint64_t USDPackAck(USDAck a) {
+    return (USD_MAGIC << 56) | ((uint64_t)a.session << 32) | ((uint64_t)(a.atStart ? 1 : 0) << 16) | a.count;
+}
+
+static inline BOOL USDUnpackAck(uint64_t v, USDAck *a) {
+    if ((v >> 56) != USD_MAGIC) return NO;
+    a->session = (v >> 32) & 0xFFFF;
+    a->atStart = (v >> 16) & 1;
+    a->count = v & 0xFFFF;
+    return YES;
+}
+
+// Settings also travel as a notification state: sandboxed apps cannot read the
+// preferences file, but any process can read a state.
+typedef struct {
+    BOOL enabled, haptics, wordSnap, undo;
+    USDStyle style;
+    uint8_t color;       // 0 red, 1 blue, 2 purple, 3 orange, 4 green
+    uint8_t sensitivity; // points of travel per character, 3...14
+} USDPrefs;
+
+static inline USDPrefs USDDefaultPrefs(void) {
+    return (USDPrefs){YES, YES, YES, YES, USDStyleHighlight, 0, 7};
+}
+
+static inline uint64_t USDPackPrefs(USDPrefs p) {
+    return (USD_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
+           (p.undo ? 8 : 0) | ((uint64_t)p.style << 8) | ((uint64_t)p.color << 16) |
+           ((uint64_t)p.sensitivity << 24);
+}
+
+static inline USDPrefs USDUnpackPrefs(uint64_t v) {
+    if ((v >> 56) != USD_MAGIC) return USDDefaultPrefs();
+    USDPrefs p;
+    p.enabled = (v & 1) != 0;
+    p.haptics = (v & 2) != 0;
+    p.wordSnap = (v & 4) != 0;
+    p.undo = (v & 8) != 0;
+    p.style = (USDStyle)((v >> 8) & 0xFF);
+    p.color = (v >> 16) & 0xFF;
+    p.sensitivity = MIN(14, MAX(3, (int)((v >> 24) & 0xFF)));
+    return p;
+}
+
+static inline NSInteger USDReadInt(CFStringRef key, NSInteger fallback) {
+    id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, CFSTR(USD_DOMAIN)));
+    return [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : fallback;
+}
+
+// Only SpringBoard and Settings call this; both may read the preferences.
+static inline void USDPublishPrefs(void) {
+    static int token = NOTIFY_TOKEN_INVALID;
+    if (token == NOTIFY_TOKEN_INVALID &&
+        notify_register_check(USD_NOTE_PREFS, &token) != NOTIFY_STATUS_OK) return;
+    CFPreferencesAppSynchronize(CFSTR(USD_DOMAIN));
+    USDPrefs d = USDDefaultPrefs(), p;
+    p.enabled = USDReadInt(CFSTR("enabled"), d.enabled) != 0;
+    p.haptics = USDReadInt(CFSTR("haptics"), d.haptics) != 0;
+    p.wordSnap = USDReadInt(CFSTR("wordSnap"), d.wordSnap) != 0;
+    p.undo = USDReadInt(CFSTR("undo"), d.undo) != 0;
+    p.style = (USDStyle)USDReadInt(CFSTR("style"), d.style);
+    p.color = (uint8_t)USDReadInt(CFSTR("color"), d.color);
+    p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
+    notify_set_state(token, USDPackPrefs(p));
+}

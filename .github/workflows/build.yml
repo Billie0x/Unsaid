@@ -1,0 +1,43 @@
+name: Build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    # A Mac is needed: only Apple's linker makes the arm64e format that
+    # the keyboard process loads on A12 and newer.
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scheme: rootless, theos: theos/theos }
+          - { scheme: roothide, theos: roothide/theos }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ldid xz make
+      - name: Get Theos
+        run: |
+          git clone --depth 1 --recursive https://github.com/${{ matrix.theos }}.git "$HOME/theos"
+          git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          cp -R "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
+      - name: Build
+        run: |
+          export THEOS="$HOME/theos"
+          PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} TARGET=iphone:clang:16.5:15.0
+      - name: Check the package fits the devices
+        run: |
+          mkdir out && dpkg-deb -x packages/*.deb out 2>/dev/null || (cd out && ar -x ../packages/*.deb && tar -xf data.tar.*)
+          test -n "$(find out -name Unsaid.dylib)"
+          for f in $(find out -name Unsaid.dylib -o -name UnsaidSettings -type f); do
+            lipo "$f" -verify_arch arm64 arm64e
+            lipo "$f" -thin arm64e -output thin
+            # 0x80000002 is the arm64e format iOS 14 and later expects.
+            test "$(xxd -s 8 -l 4 -p thin)" = "02000080"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unsaid-${{ matrix.scheme }}
+          path: packages/*.deb
+          if-no-files-found: error

@@ -1,0 +1,218 @@
+// The rows of the settings page that iOS has no ready-made cell for.
+// Everything sits in contentView: iOS 26 takes accessory views away again.
+#import <Preferences/PSSpecifier.h>
+#import <Preferences/PSTableCell.h>
+#import "USDSettings.h"
+
+#pragma mark - How marked text looks
+
+@interface USDStyleTile : UIControl
+@property (nonatomic) USDStyle style;
+@end
+
+@implementation USDStyleTile {
+    UILabel *_sample, *_name;
+}
+
+- (instancetype)initWithStyle:(USDStyle)style name:(NSString *)name {
+    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    _style = style;
+    self.layer.cornerRadius = 14;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.borderWidth = 2;
+    _sample = [UILabel new];
+    _name = [UILabel new];
+    _name.text = name;
+    for (UILabel *l in @[_sample, _name]) {
+        l.textAlignment = NSTextAlignmentCenter;
+        l.adjustsFontSizeToFitWidth = YES;
+        l.minimumScaleFactor = 0.7;
+        [self addSubview:l];
+    }
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = name;
+    [self refresh];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.bounds.size;
+    _sample.frame = CGRectMake(6, 10, size.width - 12, size.height - 42);
+    _name.frame = CGRectMake(4, size.height - 27, size.width - 8, 18);
+}
+
+- (void)refresh {
+    USDPrefs prefs = USDStoredPrefs();
+    BOOL chosen = prefs.style == _style;
+    UIColor *accent = USDAccentColor(prefs);
+    prefs.style = _style;
+    _sample.attributedText = USDMarked(@"so long", NSMakeRange(3, 4), prefs, [UIFont systemFontOfSize:20 weight:UIFontWeightMedium], UIColor.labelColor);
+    _name.font = [UIFont systemFontOfSize:13 weight:chosen ? UIFontWeightSemibold : UIFontWeightRegular];
+    _name.textColor = chosen ? accent : UIColor.secondaryLabelColor;
+    self.backgroundColor = chosen ? [accent colorWithAlphaComponent:0.13] : UIColor.tertiarySystemFillColor;
+    self.layer.borderColor = (chosen ? accent : UIColor.clearColor).CGColor;
+    self.accessibilityTraits = UIAccessibilityTraitButton | (chosen ? UIAccessibilityTraitSelected : 0);
+}
+
+@end
+
+@interface USDStyleCell : PSTableCell
+@end
+
+@implementation USDStyleCell {
+    NSArray<USDStyleTile *> *_tiles;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    _tiles = @[[[USDStyleTile alloc] initWithStyle:USDStyleHighlight name:@"Highlight"],
+               [[USDStyleTile alloc] initWithStyle:USDStyleStrike name:@"Strike"],
+               [[USDStyleTile alloc] initWithStyle:USDStyleSelection name:@"Selection"]];
+    for (USDStyleTile *tile in _tiles) {
+        [tile addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:tile];
+    }
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.contentView.bounds.size;
+    const CGFloat edge = 12, gap = 8;
+    CGFloat w = (size.width - 2 * edge - (_tiles.count - 1) * gap) / _tiles.count;
+    [_tiles enumerateObjectsUsingBlock:^(USDStyleTile *tile, NSUInteger i, BOOL *stop) {
+        tile.frame = CGRectMake(edge + i * (w + gap), edge, w, size.height - 2 * edge);
+        [self.contentView bringSubviewToFront:tile]; // above the cell's own empty label
+    }];
+}
+
+- (void)tapped:(USDStyleTile *)tile {
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    USDSave(@"style", @(tile.style));
+}
+
+- (void)refresh { for (USDStyleTile *tile in _tiles) [tile refresh]; }
+
+@end
+
+#pragma mark - Color
+
+@interface USDColorCell : PSTableCell
+@end
+
+@implementation USDColorCell {
+    NSArray<UIButton *> *_dots;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    NSMutableArray *dots = [NSMutableArray new];
+    NSArray *names = @[@"Red", @"Blue", @"Purple", @"Orange", @"Green"];
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightBold];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        UIButton *dot = [UIButton buttonWithType:UIButtonTypeCustom];
+        USDPrefs prefs = USDDefaultPrefs();
+        prefs.color = (uint8_t)i;
+        dot.tag = i;
+        dot.backgroundColor = USDAccentColor(prefs);
+        dot.tintColor = UIColor.whiteColor;
+        dot.layer.cornerRadius = 18;
+        [dot setImage:[UIImage systemImageNamed:@"checkmark" withConfiguration:config] forState:UIControlStateSelected];
+        dot.accessibilityLabel = names[i];
+        [dot addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:dot];
+        [dots addObject:dot];
+    }
+    _dots = dots;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
+    [self refresh];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.contentView.bounds.size;
+    CGFloat step = (size.width - 24) / _dots.count;
+    [_dots enumerateObjectsUsingBlock:^(UIButton *dot, NSUInteger i, BOOL *stop) {
+        dot.bounds = CGRectMake(0, 0, 36, 36);
+        dot.center = CGPointMake(12 + step * (i + 0.5), size.height / 2);
+        [self.contentView bringSubviewToFront:dot];
+    }];
+}
+
+- (void)tapped:(UIButton *)dot {
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    USDSave(@"color", @(dot.tag));
+}
+
+- (void)refresh {
+    uint8_t color = USDStoredPrefs().color;
+    for (UIButton *dot in _dots) {
+        dot.selected = dot.tag == color;
+        dot.transform = dot.selected ? CGAffineTransformMakeScale(1.12, 1.12) : CGAffineTransformIdentity;
+    }
+}
+
+@end
+
+#pragma mark - Speed
+
+// Stored as points of travel per character, so a faster slider means a lower number.
+static const NSInteger kSlowest = 14, kFastest = 3;
+
+@interface USDSpeedCell : PSTableCell
+@end
+
+@implementation USDSpeedCell {
+    UISlider *_slider;
+    UIImageView *_slow, *_fast;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    _slider = [UISlider new];
+    _slider.minimumValue = 0;
+    _slider.maximumValue = kSlowest - kFastest;
+    _slider.accessibilityLabel = @"Speed";
+    [_slider addTarget:self action:@selector(moved) forControlEvents:UIControlEventValueChanged];
+    _slow = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"tortoise.fill"]];
+    _fast = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"hare.fill"]];
+    for (UIImageView *v in @[_slow, _fast]) {
+        v.contentMode = UIViewContentModeCenter;
+        v.tintColor = UIColor.secondaryLabelColor;
+        [self.contentView addSubview:v];
+    }
+    [self.contentView addSubview:_slider];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
+    [self refresh];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.contentView.bounds.size;
+    _slow.frame = CGRectMake(12, 0, 34, size.height);
+    _fast.frame = CGRectMake(size.width - 46, 0, 34, size.height);
+    _slider.frame = CGRectMake(56, 0, size.width - 112, size.height);
+    for (UIView *v in @[_slow, _fast, _slider]) [self.contentView bringSubviewToFront:v];
+}
+
+- (void)refresh {
+    USDPrefs prefs = USDStoredPrefs();
+    _slider.minimumTrackTintColor = USDAccentColor(prefs);
+    if (!_slider.isTracking) _slider.value = kSlowest - prefs.sensitivity;
+}
+
+- (void)moved {
+    NSInteger value = kSlowest - lroundf(_slider.value);
+    if (value == USDStoredPrefs().sensitivity) return;
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    USDSave(@"sensitivity", @(value));
+}
+
+@end

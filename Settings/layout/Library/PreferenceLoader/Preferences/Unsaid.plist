@@ -4,6 +4,7 @@
 	<key>bundle</key><string>UnsaidSettings</string>
 	<key>cell</key><string>PSLinkCell</string>
 	<key>detail</key><string>USDRootListController</string>
+	<key>icon</key><string>icon.png</string>
 	<key>isController</key><true/>
 	<key>label</key><string>Unsaid</string>
 </dict></dict></plist>

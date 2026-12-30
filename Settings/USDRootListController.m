@@ -11,6 +11,9 @@ static NSDictionary<NSString *, NSArray *> *rowIcons(void) {
         @"enabled": @[@"power", UIColor.systemGreenColor],
         @"wordSnap": @[@"text.word.spacing", UIColor.systemBlueColor],
         @"undo": @[@"arrow.uturn.backward", UIColor.systemOrangeColor],
+        @"sentences": @[@"text.quote", UIColor.systemIndigoColor],
+        @"crumble": @[@"sparkles", UIColor.systemPurpleColor],
+        @"sounds": @[@"speaker.wave.2.fill", UIColor.systemTealColor],
         @"haptics": @[@"waveform", UIColor.systemPinkColor],
     };
 }
@@ -93,10 +96,10 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 
 - (void)resetSettings {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Reset Settings?"
-        message:@"Everything on this page goes back to how it was at first." preferredStyle:UIAlertControllerStyleAlert];
+        message:@"Every setting goes back to how it was at first. Your counter stays." preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
-        for (NSString *key in @[@"enabled", @"style", @"color", @"sensitivity", @"wordSnap", @"undo", @"haptics"]) USDSave(key, nil);
+        for (NSString *key in @[@"enabled", @"style", @"color", @"sensitivity", @"wordSnap", @"undo", @"haptics", @"sentences", @"crumble", @"sounds"]) USDSave(key, nil);
         [self reloadSpecifiers];
     }]];
     [self presentViewController:alert animated:YES completion:nil];

@@ -98,8 +98,81 @@
 
 @end
 
-#pragma mark - Color
+#pragma mark - Counter
 
+@interface USDCounterCell : PSTableCell
+@end
+
+@implementation USDCounterCell {
+    NSArray<UILabel *> *_numbers, *_names;
+    int _token;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    NSMutableArray *numbers = [NSMutableArray new], *names = [NSMutableArray new];
+    UIFont *bold = [UIFont systemFontOfSize:26 weight:UIFontWeightBold];
+    UIFontDescriptor *rounded = [bold.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+    for (NSString *name in @[@"Letters", @"Words", @"Swipes"]) {
+        UILabel *n = [UILabel new], *l = [UILabel new];
+        n.font = rounded ? [UIFont fontWithDescriptor:rounded size:26] : bold;
+        l.font = [UIFont systemFontOfSize:13];
+        l.textColor = UIColor.secondaryLabelColor;
+        l.text = name;
+        for (UILabel *v in @[n, l]) {
+            v.textAlignment = NSTextAlignmentCenter;
+            v.adjustsFontSizeToFitWidth = YES;
+            v.minimumScaleFactor = 0.5;
+            [self.contentView addSubview:v];
+        }
+        [numbers addObject:n];
+        [names addObject:l];
+    }
+    _numbers = numbers;
+    _names = names;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:UIApplicationWillEnterForegroundNotification object:nil];
+    __weak typeof(self) weakSelf = self;
+    _token = NOTIFY_TOKEN_INVALID;
+    notify_register_dispatch(USD_NOTE_STAT, &_token, dispatch_get_main_queue(), ^(int t) {
+        // SpringBoard hears this at the same moment; give it time to save.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
+    });
+    [self refresh];
+    return self;
+}
+
+- (void)dealloc {
+    if (_token != NOTIFY_TOKEN_INVALID) notify_cancel(_token);
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.contentView.bounds.size;
+    CGFloat w = (size.width - 24) / _numbers.count;
+    for (NSUInteger i = 0; i < _numbers.count; i++) {
+        _numbers[i].frame = CGRectMake(12 + i * w + 4, size.height / 2 - 25, w - 8, 32);
+        _names[i].frame = CGRectMake(12 + i * w + 4, size.height / 2 + 7, w - 8, 18);
+        [self.contentView bringSubviewToFront:_numbers[i]];
+        [self.contentView bringSubviewToFront:_names[i]];
+    }
+}
+
+- (void)refresh {
+    CFPreferencesAppSynchronize(CFSTR(USD_DOMAIN));
+    NSArray *keys = @[@"totalLetters", @"totalWords", @"totalSwipes"];
+    UIColor *accent = USDAccent();
+    [keys enumerateObjectsUsingBlock:^(NSString *key, NSUInteger i, BOOL *stop) {
+        NSInteger value = USDReadInt((__bridge CFStringRef)key, 0);
+        self->_numbers[i].text = [NSNumberFormatter localizedStringFromNumber:@(value) numberStyle:NSNumberFormatterDecimalStyle];
+        self->_numbers[i].textColor = accent;
+    }];
+}
+
+@end
+
+#pragma mark - Color
 @interface USDColorCell : PSTableCell
 @end
 

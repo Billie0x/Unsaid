@@ -1,3 +1,4 @@
+#import "../Crumble.h"
 #import "../RulerView.h"
 
 // Posted when a setting changes, so the demo and the pickers can redraw.

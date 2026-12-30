@@ -136,6 +136,17 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     return v.x < 0 && fabs(v.x) > fabs(v.y);
 }
 
+// The marked end of the sentence, in window coordinates. The label may have shrunk to fit.
+- (void)crumbleMarked {
+    if (!_prefs.crumble || !_marked) return;
+    NSDictionary *font = @{NSFontAttributeName: [UIFont systemFontOfSize:17]};
+    CGSize all = [kSentence sizeWithAttributes:font];
+    CGFloat kept = [[kSentence substringToIndex:kSentence.length - _marked] sizeWithAttributes:font].width;
+    CGFloat scale = MIN(1, _text.bounds.size.width / all.width), height = all.height * scale;
+    CGRect rect = CGRectMake(kept * scale, (_text.bounds.size.height - height) / 2, (all.width - kept) * scale, height);
+    USDCrumble(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], USDAccentColor(_prefs));
+}
+
 - (void)dragged:(UIPanGestureRecognizer *)pan {
     if (pan.state == UIGestureRecognizerStateBegan) _dragging = YES;
     if (pan.state == UIGestureRecognizerStateBegan || pan.state == UIGestureRecognizerStateChanged) {
@@ -150,6 +161,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     _dragging = NO;
     NSUInteger kept = kSentence.length - (pan.state == UIGestureRecognizerStateEnded ? _marked : 0);
     BOOL removed = kept < kSentence.length;
+    if (removed) [self crumbleMarked];
     if (removed && _prefs.haptics) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     _text.attributedText = USDMarked([kSentence substringToIndex:kept], NSMakeRange(0, 0), _prefs, [UIFont systemFontOfSize:17], UIColor.whiteColor);
     [_ruler showCount:0];

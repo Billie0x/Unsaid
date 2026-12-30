@@ -264,8 +264,7 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
             // Passwords are never kept for undo.
             _lastDeleted = secure ? nil : [_text substringFromIndex:_text.length - _markedLength];
             _lastDeletedFrom = input;
-            input.selectedTextRange = range;
-            [input deleteBackward];
+            [self remove:range from:input];
         } else if (_originalRange) {
             input.selectedTextRange = _originalRange;
         }
@@ -274,6 +273,18 @@ static UIResponder<UITextInput> *USDFocusedInput(void) {
         for (NSInteger i = 0; i < MIN((NSInteger)m.count, kBlindMax); i++) [input deleteBackward];
     }
     [self reset];
+}
+
+// iOS's smart delete also takes the space beside a whole word, which was never marked.
+- (void)remove:(UITextRange *)range from:(UIResponder<UITextInput> *)input {
+    UITextPosition *start = input.beginningOfDocument;
+    NSInteger want = [input offsetFromPosition:start toPosition:range.start];
+    unichar before = _markedLength < _text.length ? [_text characterAtIndex:_text.length - _markedLength - 1] : 0;
+    input.selectedTextRange = range;
+    [input deleteBackward];
+    UITextPosition *cursor = input.selectedTextRange.start;
+    if (before != ' ' || !cursor) return;
+    if ([input offsetFromPosition:input.beginningOfDocument toPosition:cursor] == want - 1) [input insertText:@" "];
 }
 
 - (void)abandon {

@@ -46,6 +46,10 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     _label = [UILabel new];
     _label.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
     _label.textColor = color;
+    _label.textAlignment = NSTextAlignmentCenter;
+    _label.backgroundColor = _track.backgroundColor; // hides the ticks behind the number
+    _label.layer.cornerRadius = 6;
+    _label.clipsToBounds = YES;
     [_track addSubview:_label];
 
     _thumb = [[UIView alloc] initWithFrame:CGRectMake(0, 0, size.width, size.height)];
@@ -112,6 +116,8 @@ UIColor *USDAccentColor(USDPrefs prefs) {
 - (void)showCount:(NSUInteger)count {
     _label.text = count ? [NSString stringWithFormat:@"−%lu", (unsigned long)count] : nil;
     [_label sizeToFit];
+    CGSize size = _label.bounds.size;
+    _label.bounds = count ? CGRectMake(0, 0, size.width + 10, size.height + 4) : CGRectZero;
     [self placeLabel];
 }
 
@@ -119,7 +125,7 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     // Keep the number on whichever side of the thumb has more room.
     CGFloat half = _thumb.bounds.size.width / 2, w = _label.bounds.size.width;
     BOOL left = _thumbX > self.bounds.size.width / 2;
-    _label.center = CGPointMake(left ? _thumbX - half - 10 - w / 2 : _thumbX + half + 10 + w / 2,
+    _label.center = CGPointMake(left ? _thumbX - half - 6 - w / 2 : _thumbX + half + 6 + w / 2,
                                 self.bounds.size.height / 2);
 }
 @end

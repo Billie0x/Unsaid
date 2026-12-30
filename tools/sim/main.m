@@ -43,6 +43,14 @@ static void runTests(UIView *root) {
     drag(3, USDPhaseMove, 2, YES);
     drag(3, USDPhaseCommit, 2, YES);
     check(@"whole word", view.text, @"Wow that's an amazing ");
+    drag(12, USDPhaseUndo, 0, NO);
+    check(@"restore a whole word", view.text, line);
+    put(view, @"one two three", 7);
+    drag(13, USDPhaseCommit, 3, NO);
+    check(@"word in the middle", view.text, @"one  three");
+    put(view, @"one two ", 8);
+    drag(14, USDPhaseCommit, 1, NO);
+    check(@"only a space", view.text, @"one two");
 
     put(view, line, line.length);
     drag(4, USDPhaseMove, 12, NO);
@@ -71,6 +79,10 @@ static void runTests(UIView *root) {
     field.text = @"one two";
     drag(9, USDPhaseCommit, 4, NO);
     check(@"single-line field", field.text, @"one");
+    field.text = @"one two";
+    [field becomeFirstResponder];
+    drag(15, USDPhaseCommit, 3, NO);
+    check(@"whole word in a single-line field", field.text, @"one ");
     field.secureTextEntry = YES;
     field.text = @"secret";
     [field becomeFirstResponder];

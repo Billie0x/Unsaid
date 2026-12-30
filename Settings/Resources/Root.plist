@@ -13,9 +13,11 @@
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>wordSnap</string><key>label</key><string>Snap to Words</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sentences</string><key>label</key><string>Slide Down for Sentences</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>undo</string><key>label</key><string>Swipe Up to Restore</string><key>default</key><true/></dict>
-<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Effects</string><key>footerText</key><string>Crumble turns removed text into dust. Sounds stay quiet in silent mode.</string></dict>
-<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>crumble</string><key>label</key><string>Crumble</string><key>default</key><true/></dict>
-<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sounds</string><key>label</key><string>Sounds</string><key>default</key><false/></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Animation</string><key>footerText</key><string>What removed text does. Tap one to see it. Surprise picks a different one each time.</string></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>crumble</string><key>label</key><string>Animations</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDEffectCell</string><key>height</key><integer>184</integer></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Feedback</string><key>footerText</key><string>Sounds follow the ringer volume and stay quiet in silent mode.</string></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sounds</string><key>label</key><string>Sounds</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>haptics</string><key>label</key><string>Haptics</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Taken Back So Far</string><key>footerText</key><string>Only the numbers are kept, never what you wrote.</string></dict>
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDCounterCell</string><key>height</key><integer>84</integer></dict>

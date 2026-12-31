@@ -103,7 +103,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     CGFloat w = _card.bounds.size.width - 36;
     if (w < 100) return;
     _ruler = [[USDRulerView alloc] initWithFrame:CGRectMake(18, 146, w, kRulerHeight)
-                                       thumbSize:CGSizeMake(kKeyWidth, kRulerHeight) color:USDAccentColor(_prefs)];
+                                       thumbSize:CGSizeMake(kKeyWidth, kRulerHeight) prefs:_prefs];
     _ruler.thumbX = w;
     [_card addSubview:_ruler];
 }
@@ -146,7 +146,8 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     CGFloat scale = MIN(1, _text.bounds.size.width / all.width), height = all.height * scale;
     CGRect rect = CGRectMake(kept * scale, (_text.bounds.size.height - height) / 2, (all.width - kept) * scale, height);
     CGPoint target = [_ruler convertPoint:CGPointMake(_ruler.bounds.size.width - kKeyWidth / 2, kRulerHeight / 2) toView:nil];
-    USDPlayRemoval(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], effect, USDAccentColor(_prefs), target);
+    USDPlayRemoval(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], effect, USDAccentColor(_prefs), target,
+                   _prefs.combo && _marked > 1 ? USDComboHit() : 1);
 }
 
 - (void)dragged:(UIPanGestureRecognizer *)pan {
@@ -157,7 +158,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
         NSUInteger count = MIN(kSentence.length, (NSUInteger)(travel / _prefs.sensitivity));
         if (count == _marked) return;
         if (_prefs.haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
-        if (_prefs.sounds) USDPlay(USDSoundTick);
+        if (_prefs.sounds) USDPlay(USDSoundTick, _prefs.pack);
         [self showMarked:count];
         return;
     }

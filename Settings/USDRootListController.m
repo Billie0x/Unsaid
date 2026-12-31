@@ -13,6 +13,8 @@ static NSDictionary<NSString *, NSArray *> *rowIcons(void) {
         @"undo": @[@"arrow.uturn.backward", UIColor.systemOrangeColor],
         @"sentences": @[@"text.quote", UIColor.systemIndigoColor],
         @"crumble": @[@"sparkles", UIColor.systemPurpleColor],
+        @"combo": @[@"bolt.fill", UIColor.systemYellowColor],
+        @"drawer": @[@"tray.full.fill", UIColor.systemRedColor],
         @"sounds": @[@"speaker.wave.2.fill", UIColor.systemTealColor],
         @"haptics": @[@"waveform", UIColor.systemPinkColor],
     };
@@ -109,7 +111,7 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 - (void)resetSettings {
     [self ask:@"Reset Settings?" message:@"Every setting goes back to how it was at first. Your stats stay."
         thenClear:@[@"enabled", @"style", @"color", @"customColor", @"sensitivity", @"wordSnap", @"undo", @"haptics",
-                    @"sentences", @"crumble", @"effect", @"sounds"]];
+                    @"sentences", @"crumble", @"effect", @"sounds", @"combo", @"drawer", @"pack", @"theme"]];
 }
 
 - (void)resetStats {

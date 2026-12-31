@@ -98,36 +98,56 @@
 
 @end
 
-#pragma mark - Animation
+#pragma mark - Tiles to choose from
 
-@interface USDEffectTile : UIControl
-@property (nonatomic) USDEffect effect;
+@interface USDTile : UIControl
+@property (nonatomic, readonly) NSInteger value;
+@property (nonatomic, readonly) UIImageView *symbol;
+@property (nonatomic, strong) UIView *preview; // takes the place of the symbol
 @end
 
-@implementation USDEffectTile {
-    UIImageView *_symbol;
+// One character stands in where iOS has no fitting symbol.
+static UIImage *tileImage(NSString *name) {
+    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightSemibold];
+    UIImage *image = name.length > 1 ? [UIImage systemImageNamed:name withConfiguration:config] : nil;
+    if (image || !name.length) return image;
+    NSDictionary *look = @{NSFontAttributeName: [UIFont systemFontOfSize:24 weight:UIFontWeightHeavy]};
+    CGSize size = [name sizeWithAttributes:look];
+    return [[[[UIGraphicsImageRenderer alloc] initWithSize:size] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [name drawAtPoint:CGPointZero withAttributes:look];
+    }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+@implementation USDTile {
     UILabel *_name;
 }
 
-- (instancetype)initWithEffect:(USDEffect)effect name:(NSString *)name symbol:(NSString *)symbol {
+- (instancetype)initWithValue:(NSInteger)value name:(NSString *)name symbol:(NSString *)symbol {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    _effect = effect;
+    _value = value;
     self.layer.cornerRadius = 14;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.borderWidth = 2;
-    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:21 weight:UIImageSymbolWeightSemibold];
-    _symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol withConfiguration:config]];
+    _symbol = [[UIImageView alloc] initWithImage:tileImage(symbol)];
     _symbol.contentMode = UIViewContentModeCenter;
     _name = [UILabel new];
     _name.text = name;
     _name.textAlignment = NSTextAlignmentCenter;
     _name.adjustsFontSizeToFitWidth = YES;
+    _name.minimumScaleFactor = 0.7;
     [self addSubview:_symbol];
     [self addSubview:_name];
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = name;
-    [self refresh];
     return self;
+}
+
+- (void)setPreview:(UIView *)preview {
+    [_preview removeFromSuperview];
+    _preview = preview;
+    preview.userInteractionEnabled = NO;
+    [self addSubview:preview];
+    [self setNeedsLayout];
 }
 
 - (void)layoutSubviews {
@@ -135,12 +155,14 @@
     CGSize size = self.bounds.size;
     _symbol.frame = CGRectMake(6, 9, size.width - 12, size.height - 38);
     _name.frame = CGRectMake(4, size.height - 26, size.width - 8, 18);
+    if (_preview.bounds.size.width > 0) {
+        CGFloat scale = (size.width - 16) / _preview.bounds.size.width;
+        _preview.transform = CGAffineTransformMakeScale(scale, scale);
+        _preview.center = CGPointMake(size.width / 2, (size.height - 24) / 2 + 2);
+    }
 }
 
-- (void)refresh {
-    USDPrefs prefs = USDStoredPrefs();
-    BOOL chosen = prefs.effect == _effect;
-    UIColor *accent = USDAccentColor(prefs);
+- (void)showChosen:(BOOL)chosen accent:(UIColor *)accent {
     _symbol.tintColor = chosen ? accent : UIColor.labelColor;
     _name.font = [UIFont systemFontOfSize:13 weight:chosen ? UIFontWeightSemibold : UIFontWeightRegular];
     _name.textColor = chosen ? accent : UIColor.secondaryLabelColor;
@@ -154,7 +176,7 @@
     UIWindow *window = self.window;
     CGRect area = [self convertRect:CGRectInset(_symbol.frame, MAX(0, _symbol.frame.size.width / 2 - 24), 0) toView:nil];
     CGPoint target = CGPointMake(CGRectGetMaxX(window.bounds) - 26, CGRectGetMaxY(window.bounds) - 40);
-    USDPlayRemoval(window, @[[NSValue valueWithCGRect:area]], effect, USDAccent(), target);
+    USDPlayRemoval(window, @[[NSValue valueWithCGRect:area]], effect, USDAccent(), target, 1);
     _symbol.alpha = 0;
     _symbol.transform = CGAffineTransformMakeScale(0.4, 0.4);
     [UIView animateWithDuration:0.45 delay:0.6 usingSpringWithDamping:0.6 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
@@ -165,26 +187,31 @@
 
 @end
 
-@interface USDEffectCell : PSTableCell
+// Subclasses say what there is to choose. Four tiles a row; the last one fills what is left.
+@interface USDTilesCell : PSTableCell
+- (NSArray<NSArray *> *)options; // value, name, symbol
+- (NSString *)key;
+- (NSInteger)chosenIn:(USDPrefs)prefs;
+- (BOOL)usableIn:(USDPrefs)prefs;
+- (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs;
+- (void)chose:(USDTile *)tile;
 @end
 
-@implementation USDEffectCell {
-    NSArray<USDEffectTile *> *_tiles;
+@implementation USDTilesCell {
+    NSArray<USDTile *> *_tiles;
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
     if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
     self.selectionStyle = UITableViewCellSelectionStyleNone;
-    _tiles = @[[[USDEffectTile alloc] initWithEffect:USDEffectDust name:@"Dust" symbol:@"sparkles"],
-               [[USDEffectTile alloc] initWithEffect:USDEffectVacuum name:@"Vacuum" symbol:@"tornado"],
-               [[USDEffectTile alloc] initWithEffect:USDEffectShatter name:@"Shatter" symbol:@"square.grid.3x3.fill"],
-               [[USDEffectTile alloc] initWithEffect:USDEffectBurn name:@"Burn" symbol:@"flame.fill"],
-               [[USDEffectTile alloc] initWithEffect:USDEffectConfetti name:@"Confetti" symbol:@"gift.fill"],
-               [[USDEffectTile alloc] initWithEffect:USDEffectSurprise name:@"Surprise" symbol:@"shuffle"]];
-    for (USDEffectTile *tile in _tiles) {
+    NSMutableArray *tiles = [NSMutableArray new];
+    for (NSArray *option in self.options) {
+        USDTile *tile = [[USDTile alloc] initWithValue:[option[0] integerValue] name:option[1] symbol:option[2]];
         [tile addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
         [self.contentView addSubview:tile];
+        [tiles addObject:tile];
     }
+    _tiles = tiles;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
     [self refresh];
     return self;
@@ -194,32 +221,115 @@
     [super layoutSubviews];
     CGSize size = self.contentView.bounds.size;
     const CGFloat edge = 12, gap = 8;
-    CGFloat w = (size.width - 2 * edge - 2 * gap) / 3, h = (size.height - 2 * edge - gap) / 2;
-    [_tiles enumerateObjectsUsingBlock:^(USDEffectTile *tile, NSUInteger i, BOOL *stop) {
-        tile.frame = CGRectMake(edge + (i % 3) * (w + gap), edge + (i / 3) * (h + gap), w, h);
-        [self.contentView bringSubviewToFront:tile];
+    const NSUInteger across = 4;
+    NSUInteger count = _tiles.count, rows = (count + across - 1) / across;
+    CGFloat w = (size.width - 2 * edge - (across - 1) * gap) / across, h = (size.height - 2 * edge - (rows - 1) * gap) / rows;
+    [_tiles enumerateObjectsUsingBlock:^(USDTile *tile, NSUInteger i, BOOL *stop) {
+        NSUInteger x = i % across, wide = i + 1 == count ? across - x : 1;
+        tile.frame = CGRectMake(edge + x * (w + gap), edge + (i / across) * (h + gap), wide * w + (wide - 1) * gap, h);
+        [self.contentView bringSubviewToFront:tile]; // above the cell's own empty label
     }];
 }
 
-- (void)tapped:(USDEffectTile *)tile {
+- (void)tapped:(USDTile *)tile {
     if (USDStoredPrefs().haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
-    USDSave(@"effect", @(tile.effect));
-    USDEffect effect = USDPickEffect(tile.effect);
+    USDSave(self.key, @(tile.value));
+    [self chose:tile];
+}
+
+- (void)refresh {
+    USDPrefs prefs = USDStoredPrefs();
+    BOOL usable = [self usableIn:prefs];
+    for (USDTile *tile in _tiles) {
+        [tile showChosen:tile.value == [self chosenIn:prefs] accent:USDAccentColor(prefs)];
+        [self decorate:tile prefs:prefs];
+        tile.alpha = usable ? 1 : 0.4;
+        tile.enabled = usable;
+    }
+}
+
+- (NSArray<NSArray *> *)options { return @[]; }
+- (NSString *)key { return @""; }
+- (NSInteger)chosenIn:(USDPrefs)prefs { return 0; }
+- (BOOL)usableIn:(USDPrefs)prefs { return YES; }
+- (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs {}
+- (void)chose:(USDTile *)tile {}
+
+@end
+
+@interface USDEffectCell : USDTilesCell
+@end
+
+@implementation USDEffectCell
+
+- (NSArray<NSArray *> *)options {
+    return @[@[@(USDEffectDust), @"Dust", @"sparkles"], @[@(USDEffectVacuum), @"Vacuum", @"tornado"],
+             @[@(USDEffectShatter), @"Shatter", @"square.grid.3x3.fill"], @[@(USDEffectBurn), @"Burn", @"flame.fill"],
+             @[@(USDEffectConfetti), @"Confetti", @"gift.fill"], @[@(USDEffectBlackHole), @"Black Hole", @"largecircle.fill.circle"],
+             @[@(USDEffectGlitch), @"Glitch", @"waveform.path.ecg"], @[@(USDEffectMelt), @"Melt", @"drop.fill"],
+             @[@(USDEffectInk), @"Ink", @"paintbrush.pointed.fill"], @[@(USDEffectPixelate), @"Pixelate", @"checkerboard.rectangle"],
+             @[@(USDEffectSurprise), @"Surprise", @"shuffle"]];
+}
+
+- (NSString *)key { return @"effect"; }
+- (NSInteger)chosenIn:(USDPrefs)prefs { return prefs.effect; }
+- (BOOL)usableIn:(USDPrefs)prefs { return prefs.crumble; }
+
+- (void)chose:(USDTile *)tile {
+    USDEffect effect = USDPickEffect((USDEffect)tile.value);
     USDPlayRemoved(USDStoredPrefs(), effect);
     [tile play:effect];
 }
 
-- (void)refresh {
-    BOOL on = USDStoredPrefs().crumble;
-    for (USDEffectTile *tile in _tiles) {
-        [tile refresh];
-        tile.alpha = on ? 1 : 0.4;
-        tile.enabled = on;
-    }
+@end
+
+@interface USDPackCell : USDTilesCell
+@end
+
+@implementation USDPackCell
+
+- (NSArray<NSArray *> *)options {
+    return @[@[@(USDPackNatural), @"Natural", @"leaf.fill"], @[@(USDPackKeyboard), @"Keyboard", @"keyboard"],
+             @[@(USDPackRetro), @"Retro", @"gamecontroller.fill"], @[@(USDPackSamurai), @"Samurai", @"侍"]];
+}
+
+- (NSString *)key { return @"pack"; }
+- (NSInteger)chosenIn:(USDPrefs)prefs { return prefs.pack; }
+- (BOOL)usableIn:(USDPrefs)prefs { return prefs.sounds; }
+
+// Two ticks, then the hit, the way a short drag sounds.
+- (void)chose:(USDTile *)tile {
+    USDPrefs prefs = USDStoredPrefs();
+    USDEffect effect = USDPickEffect(prefs.effect);
+    USDPlay(USDSoundTick, prefs.pack);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.13 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ USDPlay(USDSoundTick, prefs.pack); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.32 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ USDPlayRemoved(prefs, effect); });
 }
 
 @end
 
+@interface USDThemeCell : USDTilesCell
+@end
+
+@implementation USDThemeCell
+
+- (NSArray<NSArray *> *)options {
+    return @[@[@(USDThemeClassic), @"Classic", @""], @[@(USDThemeGlass), @"Glass", @""],
+             @[@(USDThemeNeon), @"Neon", @""], @[@(USDThemeMinimal), @"Minimal", @""]];
+}
+
+- (NSString *)key { return @"theme"; }
+- (NSInteger)chosenIn:(USDPrefs)prefs { return prefs.theme; }
+
+// Each tile holds a small real ruler.
+- (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs {
+    prefs.theme = (USDTheme)tile.value;
+    USDRulerView *ruler = [[USDRulerView alloc] initWithFrame:CGRectMake(0, 0, 128, 44) thumbSize:CGSizeMake(48, 44) prefs:prefs];
+    ruler.thumbX = 66;
+    tile.preview = ruler;
+}
+
+@end
 #pragma mark - Counter
 @interface USDCounterCell : PSTableCell
 @end

@@ -1,7 +1,11 @@
+# Builds the packages on a Mac and tests them whenever the code changes.
+# To publish a release, raise the version in control, write docs/release-notes.md,
+# then use "Run workflow" on the Actions page.
 name: Build
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "*.md", "tools/make_pictures.py"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,3 +65,25 @@ jobs:
           git init -q -b sim-results && git add -A
           git -c user.name=Unsaid -c user.email=actions@users.noreply.github.com commit -q -m "Results of $GITHUB_SHA"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" sim-results
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [build, simulator]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: debs
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^Version: //p' control)"
+          for scheme in rootless roothide; do
+            mv "debs/Unsaid-$scheme"/*.deb "Unsaid_${version}_$scheme.deb"
+          done
+          gh release create "v$version" Unsaid_*.deb --target "$GITHUB_SHA" --prerelease \
+            --title "Unsaid $version (beta)" --notes-file docs/release-notes.md

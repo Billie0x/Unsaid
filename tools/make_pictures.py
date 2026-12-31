@@ -270,38 +270,84 @@ def animations():
 
 # ---------------------------------------------------------------- the ruler themes
 
+RULERS = "Classic Glass Neon Minimal Wave Dots Rainbow Candy Tape Wood Katana Pixel".split()
+
+
+def ruler_marks(name, left, wide, top, tall, filled):
+    """The marks of one ruler as (path, solid, stroke width). They match RulerView.m."""
+    mid, right = top + tall / 2, left + wide
+    if name == "Minimal":
+        return f"M{left + 24} {mid}H{right - 24}", False, 4
+    if name == "Wave":
+        half = lambda i: 3 + 17 * abs(math.sin(i * .62) * math.cos(i * .23))
+        return "".join(f"M{x} {num(mid - half(i))}V{num(mid + half(i))}" for i, x in enumerate(range(right - 18, left + 12, -8))), False, 3.5
+    if name == "Dots":
+        dot = lambda x, r: f"M{x - r} {mid}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0z"
+        return "".join(dot(x, 4.5 if i % 5 == 0 else 2.5) for i, x in enumerate(range(right - 24, left + 14, -15))), True, 0
+    if name == "Pixel":
+        return "".join(f"M{x} {mid - 5}h10v10h-10z" for x in range(right - 24, left + 10, -16)), True, 0
+    if name == "Candy" and filled:
+        return "".join(f"M{x} {top + tall}h15l{num(tall * .6)} {-tall}h-15z" for x in range(left - tall, right, 30)), True, 0
+    if name == "Katana":
+        y = top + tall * .68
+        return f"M{left} {num(y)}" + "".join(f"c12 {-9 if i % 3 else -14} 23 9 34 0" for i in range(wide // 34 + 1)), False, 2
+    if name in ("Tape", "Wood"):
+        return "".join(f"M{x} {top}v{num(tall * (.4 if i % 5 == 0 else .2))}" for i, x in enumerate(range(right - 24, left + 14, -11))), False, 2
+    return "".join(f"M{x} {mid - (9 if i % 5 == 0 else 5)}V{mid + (9 if i % 5 == 0 else 5)}" for i, x in enumerate(range(right - 24, left + 16, -15))), False, 2
+
+
 def themes():
-    T, w, h = 5.0, 592, 132
-    left, wide, top, tall = 30, 532, 24, 54
+    T, w, h = 5.0, 592, 122
+    left, wide, top, tall = 30, 532, 20, 54
+    # track, its marks, fill, marks on the fill
+    looks = {"Classic": ("#3f3f44", "#fff6", RED + "42", RED), "Glass": ("#ffffff2e", "#fff6", RED + "66", RED),
+             "Neon": ("#0a0814", RED + "73", RED + "42", RED), "Minimal": ("#3f3f44", "#fff5", "none", RED),
+             "Wave": ("#15151b", "#ffffff4d", RED + "24", RED), "Dots": ("#3f3f44", "#fff6", RED + "42", RED),
+             "Rainbow": ("#3f3f44", "#fff6", "url(#rainbow)", "#ffffffd9"), "Candy": ("#3f3f44", "#fff6", RED, "#ffffff61"),
+             "Tape": ("url(#tape)", "#1c1600cc", RED + "73", "#1c1600cc"), "Wood": ("url(#wood)", "#4a2a10e6", RED + "6b", "#4a2a10e6"),
+             "Katana": ("url(#blade)", "#fffffff2", RED + "99", "#ffffffcc"), "Pixel": ("#11111a", "#fff3", "none", RED)}
+    rims = {"Glass": ("#ffffff66", 1.5), "Neon": (RED, 2.5), "Pixel": (RED, 3)}
     body = ""
-    for n, name in enumerate(("Classic", "Glass", "Neon", "Minimal")):
-        glass, neon, minimal = name == "Glass", name == "Neon", name == "Minimal"
-        start = .5 + n * .15
-        r = tall / 2 if glass or minimal else 11
+    for n, name in enumerate(RULERS):
+        track, mark, fill, over = looks[name]
+        neon, minimal, r = name == "Neon", name == "Minimal", 4 if name == "Pixel" else 13
+        start = .5 + n % 4 * .15
         home, far, size = left + wide - 76, left + 170, 76
         slide = lambda off=0: [(start, home + off), (start + 1.3, far + off), (start + 2.1, far + off), (start + 2.9, home + off)]
-        track = {"Classic": '#3f3f44"', "Glass": '#fff" fill-opacity=".16" stroke="#fff" stroke-opacity=".4" stroke-width="1.5"',
-                 "Neon": f'#0b0814" stroke="{RED}" stroke-width="2.5"', "Minimal": '#3f3f44"'}[name]
-        ticks = "".join(f"M{x} {top + tall / 2 - (9 if i % 5 == 0 else 5)}V{top + tall / 2 + (9 if i % 5 == 0 else 5)}" for i, x in enumerate(range(left + wide - 24, left + 16, -15)))
+        box = f'x="{left}" y="{top}" width="{wide}" height="{tall}" rx="{r}"'
+
+        def marks(color, filled, more=""):
+            d, solid, line = ruler_marks(name, left, wide, top, tall, filled)
+            return f'<path d="{d}" {more} ' + (f'fill="{color}"/>' if solid else f'fill="none" stroke="{color}" stroke-width="{line}" stroke-linecap="round"/>')
+
+        rim, line = rims.get(name, ("none", 0))
+        glow = f'<rect {box} fill="none" stroke="{RED}" stroke-width="12" opacity=".22"/>' if neon else ""
         if minimal:
-            ticks = f"M{left + 24} {top + tall / 2}H{left + wide - 24}"
-        line = f'stroke-width="{4 if minimal else 2}" stroke-linecap="round" fill="none"'
-        glow = f'<rect x="{left}" y="{top}" width="{wide}" height="{tall}" rx="{r}" fill="none" stroke="{RED}" stroke-width="12" opacity=".22"/>' if neon else ""
-        fill = "" if minimal else f'<rect y="{top}" x="{home}" width="{wide}" height="{tall}" fill="{RED}" fill-opacity="{.38 if glass else .26}">{anim("x", slide(20), T)}</rect>'
-        knob = (f'<rect width="{size}" height="{tall}" rx="{r}" ' + (f'fill="#1b1228" stroke="{RED}" stroke-width="3"/>' if neon else
-                f'fill="{RED}" fill-opacity=".85" stroke="#fff" stroke-opacity=".6" stroke-width="1.5"/>' if glass else f'fill="{RED}"/>')
-                + key_icon(size / 2 - 1, tall / 2, 1.15, RED if neon else "#fff"))
+            knob = f'<circle cx="{size - tall / 2}" cy="{tall / 2}" r="22" fill="{RED}"/>' + key_icon(size - tall / 2 - 1, tall / 2, .9)
+        else:
+            face, edge, wire = {"Neon": ("#1b1228", RED, 3), "Glass": ("url(#shine)", "#ffffff8c", 1.5), "Rainbow": (RED, "#fff", 3), "Candy": (RED, "#fff", 3),
+                                "Pixel": (RED, "#fff", 3), "Katana": ("#16161b", "#d9b24c", 3)}.get(name, (RED, "none", 0))
+            knob = (f'<rect width="{size}" height="{tall}" rx="{r}" fill="{face}" stroke="{edge}" stroke-width="{wire}"/>'
+                    + key_icon(size / 2 - 1, tall / 2, 1.15, RED if name in ("Neon", "Katana") else "#fff"))
         if neon:
             knob = f'<rect x="-3" y="-3" width="{size + 6}" height="{tall + 6}" rx="{r + 3}" fill="none" stroke="{RED}" stroke-width="7" opacity=".3"/>' + knob
-        body += (f'<g transform="translate({4 + n % 2 * (w + 8)} {4 + n // 2 * (h + 12)})"><rect width="{w}" height="{h}" rx="24" fill="{"url(#g)" if glass else "#1f0c11"}"/>{glow}'
-                 f'<rect x="{left}" y="{top}" width="{wide}" height="{tall}" rx="{r}" fill="{track}/><path d="{ticks}" stroke="#fff" stroke-opacity=".4" {line}/>'
-                 f'<clipPath id="k{n}"><rect x="{left}" y="{top}" width="{wide}" height="{tall}" rx="{r}"/></clipPath><g clip-path="url(#k{n})">{fill}'
-                 f'<clipPath id="f{n}"><rect y="{top}" x="{home}" width="{wide}" height="{tall}">{anim("x", slide(20), T)}</rect></clipPath>'
-                 f'<path clip-path="url(#f{n})" d="{ticks}" stroke="{RED}" {line}/></g>'
+        body += (f'<g transform="translate({4 + n % 2 * (w + 8)} {4 + n // 2 * (h + 10)})"><rect width="{w}" height="{h}" rx="24" fill="{"url(#g)" if name == "Glass" else "#1f0c11"}"/>{glow}'
+                 f'<clipPath id="k{n}"><rect {box}/></clipPath><rect {box} fill="{track}"/><g clip-path="url(#k{n})">{marks(mark, False)}'
+                 f'<clipPath id="f{n}"><rect y="{top}" x="{home + 38}" width="{wide}" height="{tall}">{anim("x", slide(38), T)}</rect></clipPath>'
+                 f'<g clip-path="url(#f{n})"><rect x="{left}" y="{top}" width="{wide}" height="{tall}" fill="{fill}"/>{marks(over, True)}</g></g>'
+                 f'<rect {box} fill="none" stroke="{rim}" stroke-width="{line}"/>'
                  f'<g>{knob}{anim("", [(t, (x, top)) for t, x in slide()], T, "translate")}</g>'
-                 f'<text x="{left + 2}" y="{h - 20}" font-size="18" font-weight="600" fill="#ffb3ad">{name}</text></g>\n')
-    defs = '<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c13a4e"/><stop offset=".5" stop-color="#5b2a86"/><stop offset="1" stop-color="#1d4e89"/></linearGradient>'
-    return svg(1200, 2 * h + 20, "The ruler themes: Classic, Glass, Neon and Minimal", defs, f"<g {FONT}>{body}</g>")
+                 f'<text x="{left + 2}" y="{h - 17}" font-size="18" font-weight="600" fill="#ffb3ad">{name}</text></g>\n')
+
+    def shade(name, *colors, across=False):
+        stops = "".join(f'<stop offset="{num(i / (len(colors) - 1))}" stop-color="{c}"/>' for i, c in enumerate(colors))
+        return f'<linearGradient id="{name}" x1="0" y1="0" x2="{int(across)}" y2="{int(not across)}">{stops}</linearGradient>'
+
+    defs = ('<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c13a4e"/><stop offset=".5" stop-color="#5b2a86"/><stop offset="1" stop-color="#1d4e89"/></linearGradient>'
+            + shade("shine", "#ff8d86", "#ff4b40") + shade("tape", "#ffe45c", "#ffc60a") + shade("wood", "#e6bc82", "#c8904f")
+            + shade("blade", "#6f7884", "#aeb6c1", "#f1f4f8", "#c3cad3")
+            + shade("rainbow", "#f23d3d", "#f2b63d", "#b6f23d", "#3df25b", "#3df2f2", "#3d7af2", "#793df2", "#f23dd4", across=True))
+    return svg(1200, 6 * (h + 10), "The rulers: " + ", ".join(RULERS), defs, f"<g {FONT}>{body}</g>")
 
 
 if __name__ == "__main__":

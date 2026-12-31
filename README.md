@@ -25,13 +25,26 @@
 
 Each animation has its own sound. Pick one in Settings, or roll the 🎲 for a different one each time.
 
-## Twelve rulers
+## Twenty rulers
 
 <p align="center">
-  <img src="docs/themes.svg" alt="The rulers: Classic, Glass, Neon, Minimal, Wave, Dots, Rainbow, Candy, Tape, Wood, Katana and Pixel" width="100%">
+  <img src="docs/themes.svg" alt="The rulers: Classic, Glass, Neon, Minimal, Wave, Dots, Rainbow, Candy, Tape, Wood, Katana, Pixel, Galaxy, Lava, Ice, Piano, Circuit, Bamboo, Sunset and Film" width="100%">
 </p>
 
 In five colors, or any color you pick.
+
+## Pets and boss fights
+
+<p align="center">
+  <img src="docs/pets.png" width="300" alt="A sleeping cat on the Galaxy ruler in Unsaid's settings">
+  &nbsp;&nbsp;
+  <img src="docs/boss.png" width="300" alt="A big red K.O. under a beaten boss">
+</p>
+
+- 🐈 **Ruler Pets:** a cat, a ghost or a small samurai runs along the ruler and eats your words. It falls asleep when you stop.
+- 👾 **Boss Fight:** a long message gets a health bar. Each slide hits it, and removing the last word is a K.O.
+
+Both are off until you turn them on in Settings.
 
 ## What it does
 
@@ -99,6 +112,8 @@ Packages built on Linux or Windows only work on A11 and older iPhones (iPhone X 
 | `TextEngine.m` | Runs in the app: marking, removing and restoring |
 | `Drawer.m` | The Trash Drawer |
 | `RulerView.m` | The ruler and its themes |
+| `Pet.m` | The pets on the ruler |
+| `Boss.m` | Boss Fight |
 | `Crumble.m` | The animations and the combo counter |
 | `Sounds.m` | Makes every sound from scratch |
 | `Shared.h` | Links the two halves |

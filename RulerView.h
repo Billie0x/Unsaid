@@ -4,6 +4,11 @@
 UIColor *USDAccentColor(USDPrefs prefs);
 UIColor *USDColorOn(UIColor *background); // white, or near black on a light color
 
+// The ruler hides a row of keys, so it reaches a little past them on every side.
+// That, with corners this round, keeps the corners of the keys from showing.
+static const CGFloat USDKeyOverlap = 2, USDRulerRadius = 10;
+CGRect USDRulerFrame(CGRect grownKey, CGFloat width); // from the backspace key, grown by the overlap
+
 // The ruler with the backspace thumb. Used by the keyboard and by the demo in Settings.
 @interface USDRulerView : UIView
 @property (nonatomic) CGFloat thumbX; // centre of the thumb

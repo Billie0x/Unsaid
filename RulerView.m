@@ -41,11 +41,34 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     }
 }
 
+CGRect USDRulerFrame(CGRect key, CGFloat width) {
+    CGFloat margin = MAX(1, width - CGRectGetMaxX(key));
+    if (margin > 40) margin = 1;
+    return CGRectMake(margin, key.origin.y, CGRectGetMaxX(key) - margin, key.size.height);
+}
+
+static UIColor *hex(uint32_t rgb, CGFloat alpha) {
+    return [UIColor colorWithRed:((rgb >> 16) & 0xFF) / 255.0 green:((rgb >> 8) & 0xFF) / 255.0 blue:(rgb & 0xFF) / 255.0 alpha:alpha];
+}
+
+static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL across) {
+    CAGradientLayer *layer = [CAGradientLayer layer];
+    layer.frame = frame;
+    NSMutableArray *list = [NSMutableArray new];
+    for (UIColor *c in colors) [list addObject:(id)c.CGColor];
+    layer.colors = list;
+    if (across) {
+        layer.startPoint = CGPointMake(0, 0.5);
+        layer.endPoint = CGPointMake(1, 0.5);
+    }
+    return layer;
+}
+
 @implementation USDRulerView {
     UIColor *_color;
     USDTheme _theme;
     UIView *_track, *_fill, *_thumb;
-    CAShapeLayer *_ticks, *_fillTicks;
+    CALayer *_fillArt; // moves against the fill, so both sets of ticks stay aligned
     UIImageView *_icon;
     UILabel *_label;
     NSUInteger _shown;
@@ -56,61 +79,148 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     self.userInteractionEnabled = NO;
     _theme = prefs.theme;
     UIColor *color = _color = USDAccentColor(prefs);
-    BOOL glass = _theme == USDThemeGlass, neon = _theme == USDThemeNeon, minimal = _theme == USDThemeMinimal;
-    CGFloat radius = glass || minimal ? frame.size.height / 2 : 8;
+    CGRect all = self.bounds;
+    CGFloat radius = _theme == USDThemePixel ? 3 : USDRulerRadius;
 
-    _track = [[UIView alloc] initWithFrame:self.bounds];
+    // What each ruler is made of. Classic is the starting point.
+    UIColor *base = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+        return t.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.26 alpha:1]
+                                                                : [UIColor colorWithWhite:0.97 alpha:1];
+    }];
+    UIColor *tick = [UIColor colorWithWhite:0.55 alpha:1], *fill = [color colorWithAlphaComponent:0.22];
+    UIColor *fillTick = [color colorWithAlphaComponent:0.8], *edge = nil;
+    CGFloat edgeWidth = 1;
+    NSArray<UIColor *> *shades = nil;
+    BOOL plainLabel = NO; // the number sits on the ruler's own color
+    switch (_theme) {
+        case USDThemeGlass:
+            base = nil;
+            fill = [color colorWithAlphaComponent:0.32];
+            edge = [UIColor colorWithWhite:1 alpha:0.35];
+            break;
+        case USDThemeNeon:
+            base = hex(0x0A0814, 1);
+            tick = [color colorWithAlphaComponent:0.45];
+            fillTick = edge = color;
+            edgeWidth = 1.5;
+            plainLabel = YES;
+            break;
+        case USDThemeMinimal:
+            tick = [tick colorWithAlphaComponent:0.6];
+            fill = UIColor.clearColor;
+            fillTick = color;
+            plainLabel = YES;
+            break;
+        case USDThemeWave:
+            base = hex(0x15151B, 1);
+            tick = [UIColor colorWithWhite:1 alpha:0.3];
+            fill = [color colorWithAlphaComponent:0.14];
+            fillTick = color;
+            plainLabel = YES;
+            break;
+        case USDThemeDots:
+            fillTick = color;
+            plainLabel = YES;
+            break;
+        case USDThemeRainbow:
+            fill = UIColor.clearColor;
+            fillTick = [UIColor colorWithWhite:1 alpha:0.85];
+            break;
+        case USDThemeCandy:
+            fill = color;
+            fillTick = [UIColor colorWithWhite:1 alpha:0.38];
+            break;
+        case USDThemeTape:
+            shades = @[hex(0xFFE45C, 1), hex(0xFFC60A, 1)];
+            tick = fillTick = hex(0x1C1600, 0.8);
+            fill = [color colorWithAlphaComponent:0.45];
+            break;
+        case USDThemeWood:
+            shades = @[hex(0xE6BC82, 1), hex(0xC8904F, 1)];
+            tick = fillTick = hex(0x4A2A10, 0.9);
+            fill = [color colorWithAlphaComponent:0.42];
+            break;
+        case USDThemeKatana:
+            shades = @[hex(0x6F7884, 1), hex(0xAEB6C1, 1), hex(0xF1F4F8, 1), hex(0xC3CAD3, 1)];
+            tick = hex(0xFFFFFF, 0.95);
+            fill = [color colorWithAlphaComponent:0.6];
+            fillTick = hex(0xFFFFFF, 0.8);
+            break;
+        case USDThemePixel:
+            base = hex(0x11111A, 1);
+            tick = [UIColor colorWithWhite:1 alpha:0.2];
+            fill = UIColor.clearColor;
+            fillTick = edge = color;
+            edgeWidth = 2;
+            plainLabel = YES;
+            break;
+        default:
+            plainLabel = YES;
+            break;
+    }
+
+    _track = [[UIView alloc] initWithFrame:all];
     _track.layer.cornerRadius = radius;
     _track.layer.cornerCurve = kCACornerCurveContinuous;
     _track.clipsToBounds = YES;
+    _track.backgroundColor = base;
     [self addSubview:_track];
-    if (glass) {
+    if (!base) {
         UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
-        blur.frame = _track.bounds;
+        blur.frame = all;
         [_track addSubview:blur];
-        _track.layer.borderWidth = 1;
-        _track.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
-    } else if (neon) {
-        _track.backgroundColor = [UIColor colorWithRed:0.04 green:0.03 blue:0.08 alpha:1];
-        _track.layer.borderWidth = 1.5;
-        _track.layer.borderColor = color.CGColor;
-        self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:radius].CGPath;
+    }
+    if (shades) [_track.layer addSublayer:gradient(all, shades, NO)];
+    if (_theme == USDThemeWood) [_track.layer addSublayer:[self grain]];
+    if (edge) {
+        _track.layer.borderWidth = edgeWidth;
+        _track.layer.borderColor = edge.CGColor;
+    }
+    if (_theme == USDThemeNeon) {
+        self.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:all cornerRadius:radius].CGPath;
         self.layer.shadowColor = color.CGColor;
         self.layer.shadowOpacity = 0.8;
         self.layer.shadowRadius = 7;
         self.layer.shadowOffset = CGSizeZero;
-    } else {
-        _track.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
-            return t.userInterfaceStyle == UIUserInterfaceStyleDark ? [UIColor colorWithWhite:0.26 alpha:1]
-                                                                    : [UIColor colorWithWhite:0.97 alpha:1];
-        }];
     }
-
-    _ticks = [self ticksWithColor:neon ? [color colorWithAlphaComponent:0.45] : [UIColor colorWithWhite:0.55 alpha:minimal ? 0.6 : 1]];
-    [_track.layer addSublayer:_ticks];
+    [_track.layer addSublayer:[self ticksWithColor:tick filled:NO]];
 
     _fill = [UIView new];
-    _fill.backgroundColor = minimal ? UIColor.clearColor : [color colorWithAlphaComponent:glass ? 0.32 : 0.22];
+    _fill.backgroundColor = fill;
     _fill.clipsToBounds = YES;
     [_track addSubview:_fill];
-    _fillTicks = [self ticksWithColor:minimal || neon ? color : [color colorWithAlphaComponent:0.8]];
-    [_fill.layer addSublayer:_fillTicks];
+    _fillArt = [CALayer layer];
+    [_fill.layer addSublayer:_fillArt];
+    if (_theme == USDThemeRainbow) {
+        NSMutableArray *hues = [NSMutableArray new];
+        for (NSInteger i = 0; i <= 8; i++) [hues addObject:[UIColor colorWithHue:i / 9.0 saturation:0.75 brightness:0.95 alpha:1]];
+        [_fillArt addSublayer:gradient(all, hues, YES)];
+    }
+    [_fillArt addSublayer:[self ticksWithColor:fillTick filled:YES]];
 
     _label = [UILabel new];
     _label.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightSemibold];
-    _label.textColor = glass ? UIColor.whiteColor : color;
+    _label.textColor = plainLabel ? color : UIColor.whiteColor;
     _label.textAlignment = NSTextAlignmentCenter;
-    _label.backgroundColor = glass ? [UIColor colorWithWhite:0 alpha:0.45] : _track.backgroundColor; // hides the ticks behind the number
+    _label.backgroundColor = plainLabel ? base : [UIColor colorWithWhite:0 alpha:0.6]; // hides the ticks behind the number
     _label.layer.cornerRadius = 6;
     _label.clipsToBounds = YES;
     [_track addSubview:_label];
 
+    BOOL neon = _theme == USDThemeNeon, minimal = _theme == USDThemeMinimal;
+    if (minimal) size.width = size.height = MIN(size.width, size.height) - 10; // a round knob inside the track
     _thumb = [[UIView alloc] initWithFrame:CGRectMake(0, 0, size.width, size.height)];
-    _thumb.layer.cornerRadius = glass || minimal ? MIN(size.width, size.height) / 2 : 8;
-    _thumb.layer.cornerCurve = kCACornerCurveContinuous;
+    _thumb.layer.cornerRadius = minimal ? size.height / 2 : radius;
+    if (!minimal) _thumb.layer.cornerCurve = kCACornerCurveContinuous;
     _thumb.layer.shadowOpacity = neon ? 1 : minimal ? 0 : 0.2;
     _thumb.layer.shadowRadius = neon ? 6 : 3;
     _thumb.layer.shadowOffset = neon ? CGSizeZero : CGSizeMake(0, 1);
+    if (_theme == USDThemeGlass) { // a shine over a solid key, so the ruler does not show through
+        CAGradientLayer *shine = gradient(_thumb.bounds, @[[UIColor colorWithWhite:1 alpha:0.38], [UIColor colorWithWhite:1 alpha:0.04]], NO);
+        shine.cornerRadius = radius;
+        shine.cornerCurve = kCACornerCurveContinuous;
+        [_thumb.layer addSublayer:shine];
+    }
     [self addSubview:_thumb];
     _icon = [[UIImageView alloc] initWithFrame:_thumb.bounds];
     _icon.contentMode = UIViewContentModeCenter;
@@ -128,36 +238,96 @@ UIColor *USDAccentColor(USDPrefs prefs) {
         _icon.tintColor = color;
         return;
     }
-    _thumb.backgroundColor = _theme == USDThemeGlass ? [color colorWithAlphaComponent:0.78] : color;
-    if (_theme == USDThemeGlass) {
-        _thumb.layer.borderWidth = 1;
-        _thumb.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.55].CGColor;
+    if (_theme == USDThemeKatana) { // the handle: black with a gold rim
+        _thumb.backgroundColor = hex(0x16161B, 1);
+        _thumb.layer.borderWidth = 2;
+        _thumb.layer.borderColor = hex(0xD9B24C, 1).CGColor;
+        _icon.tintColor = color;
+        return;
+    }
+    _thumb.backgroundColor = color;
+    if (_theme == USDThemeGlass || _theme == USDThemeRainbow || _theme == USDThemeCandy || _theme == USDThemePixel) {
+        _thumb.layer.borderWidth = _theme == USDThemeGlass ? 1 : 2;
+        _thumb.layer.borderColor = [UIColor colorWithWhite:1 alpha:_theme == USDThemeGlass ? 0.55 : 0.95].CGColor;
     }
     _icon.tintColor = USDColorOn(color);
 }
 
-// Minimal has one line where the others have ticks.
-- (CAShapeLayer *)ticksWithColor:(UIColor *)color {
+// The marks along the ruler. The filled part has its own set, in another color.
+- (CAShapeLayer *)ticksWithColor:(UIColor *)color filled:(BOOL)filled {
     UIBezierPath *path = [UIBezierPath bezierPath];
-    CGFloat mid = self.bounds.size.height / 2, width = self.bounds.size.width;
-    BOOL line = _theme == USDThemeMinimal;
-    if (line) {
+    CGFloat height = self.bounds.size.height, mid = height / 2, width = self.bounds.size.width, line = 1;
+    BOOL solid = NO; // shapes instead of lines
+    NSInteger i = 0;
+    if (_theme == USDThemeMinimal) {
+        line = 3;
         [path moveToPoint:CGPointMake(16, mid)];
         [path addLineToPoint:CGPointMake(width - 16, mid)];
-    }
-    NSInteger i = 0;
-    for (CGFloat x = width - 20; x > 12 && !line; x -= 11, i++) {
-        CGFloat half = i % 5 == 0 ? 6 : 3;
-        [path moveToPoint:CGPointMake(x, mid - half)];
-        [path addLineToPoint:CGPointMake(x, mid + half)];
+    } else if (_theme == USDThemeWave) {
+        line = 2.5;
+        for (CGFloat x = width - 14; x > 10; x -= 6, i++) {
+            CGFloat half = 2 + (mid - 8) * fabs(sin(i * 0.62) * cos(i * 0.23));
+            [path moveToPoint:CGPointMake(x, mid - half)];
+            [path addLineToPoint:CGPointMake(x, mid + half)];
+        }
+    } else if (_theme == USDThemeDots) {
+        solid = YES;
+        for (CGFloat x = width - 20; x > 12; x -= 11, i++)
+            [path appendPath:[UIBezierPath bezierPathWithArcCenter:CGPointMake(x, mid) radius:i % 5 == 0 ? 3.4 : 1.8 startAngle:0 endAngle:2 * M_PI clockwise:YES]];
+    } else if (_theme == USDThemePixel) {
+        solid = YES;
+        for (CGFloat x = width - 17; x > 8; x -= 12, i++)
+            [path appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(x, mid - 4, 8, 8)]];
+    } else if (_theme == USDThemeCandy && filled) {
+        solid = YES;
+        for (CGFloat x = -height; x < width + height; x += 22) {
+            [path moveToPoint:CGPointMake(x, height)];
+            [path addLineToPoint:CGPointMake(x + 11, height)];
+            [path addLineToPoint:CGPointMake(x + 11 + height * 0.6, 0)];
+            [path addLineToPoint:CGPointMake(x + height * 0.6, 0)];
+            [path closePath];
+        }
+    } else if (_theme == USDThemeKatana) { // the wavy temper line of the blade
+        line = 1.5;
+        CGFloat y = height * 0.68;
+        [path moveToPoint:CGPointMake(0, y)];
+        for (CGFloat x = 0; x < width; x += 26, i++)
+            [path addCurveToPoint:CGPointMake(x + 26, y) controlPoint1:CGPointMake(x + 9, y - (i % 3 ? 7 : 11)) controlPoint2:CGPointMake(x + 17, y + 7)];
+    } else {
+        // Tape and wood are marked from the edge, like real ones.
+        BOOL edge = _theme == USDThemeTape || _theme == USDThemeWood;
+        if (edge) line = 1.5;
+        for (CGFloat x = width - 20; x > 12; x -= edge ? 8 : 11, i++) {
+            CGFloat half = i % 5 == 0 ? 6 : 3, length = i % 5 == 0 ? height * 0.4 : height * 0.2;
+            [path moveToPoint:CGPointMake(x, edge ? 0 : mid - half)];
+            [path addLineToPoint:CGPointMake(x, edge ? length : mid + half)];
+        }
     }
     CAShapeLayer *layer = [CAShapeLayer layer];
     layer.path = path.CGPath;
-    layer.strokeColor = color.CGColor;
-    layer.lineWidth = line ? 3 : 1;
+    layer.fillColor = solid ? color.CGColor : nil;
+    layer.strokeColor = solid ? nil : color.CGColor;
+    layer.lineWidth = line;
     layer.lineCap = kCALineCapRound;
     return layer;
 }
+
+- (CALayer *)grain {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+    for (NSInteger i = 1; i < 6; i++) {
+        CGFloat y = height * i / 6, bend = i % 2 ? 3 : -3;
+        [path moveToPoint:CGPointMake(0, y)];
+        [path addCurveToPoint:CGPointMake(width, y) controlPoint1:CGPointMake(width * 0.3, y + bend) controlPoint2:CGPointMake(width * 0.7, y - bend)];
+    }
+    CAShapeLayer *layer = [CAShapeLayer layer];
+    layer.path = path.CGPath;
+    layer.fillColor = nil;
+    layer.strokeColor = hex(0x7A4A1E, 0.28).CGColor;
+    layer.lineWidth = 1;
+    return layer;
+}
+
 - (void)updateIcon {
     UIImageSymbolConfiguration *config =
         [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightRegular];
@@ -211,13 +381,14 @@ UIColor *USDAccentColor(USDPrefs prefs) {
 }
 
 - (void)setThumbX:(CGFloat)x {
-    CGFloat half = _thumb.bounds.size.width / 2, width = self.bounds.size.width, height = self.bounds.size.height;
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+    CGFloat half = (_thumb.bounds.size.width + height - _thumb.bounds.size.height) / 2; // a small knob keeps its distance
     _thumbX = MIN(width - half, MAX(half, x));
     _thumb.center = CGPointMake(_thumbX, height / 2);
     _fill.frame = CGRectMake(_thumbX, 0, width - _thumbX, height);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _fillTicks.position = CGPointMake(-_thumbX, 0); // keep both sets of ticks aligned
+    _fillArt.position = CGPointMake(-_thumbX, 0);
     [CATransaction commit];
     [self placeLabel];
 }

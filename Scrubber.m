@@ -201,7 +201,9 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     _keyFrame = [key respondsToSelector:@selector(paddedFrame)] ? key.paddedFrame : key.frame;
     if (CGRectIsEmpty(_keyFrame)) _keyFrame = key.frame;
     _first.allowsUpward = _prefs.undo || _prefs.drawer;
-    return !CGRectIsEmpty(_keyFrame);
+    if (CGRectIsEmpty(_keyFrame)) return NO;
+    _keyFrame = CGRectInset(_keyFrame, -USDKeyOverlap, -USDKeyOverlap);
+    return YES;
 }
 
 - (void)dragged:(USDDragRecognizer *)drag {
@@ -275,9 +277,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
 
 - (void)showRuler {
     UIView *layout = _layout;
-    CGFloat margin = MAX(3, CGRectGetWidth(layout.bounds) - CGRectGetMaxX(_keyFrame));
-    if (margin > 40) margin = 3;
-    CGRect frame = CGRectMake(margin, _keyFrame.origin.y, CGRectGetMaxX(_keyFrame) - margin, _keyFrame.size.height);
+    CGRect frame = USDRulerFrame(_keyFrame, layout.bounds.size.width);
     _ruler = [[USDRulerView alloc] initWithFrame:frame thumbSize:_keyFrame.size prefs:_prefs];
     _ruler.thumbX = frame.size.width;
     [layout addSubview:_ruler];

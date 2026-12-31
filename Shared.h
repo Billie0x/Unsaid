@@ -65,7 +65,15 @@ typedef NS_ENUM(uint8_t, USDTheme) {
     USDThemeGlass = 1,
     USDThemeNeon = 2,
     USDThemeMinimal = 3,
-    USDThemeCount = 4,
+    USDThemeWave = 4,
+    USDThemeDots = 5,
+    USDThemeRainbow = 6,
+    USDThemeCandy = 7,
+    USDThemeTape = 8,
+    USDThemeWood = 9,
+    USDThemeKatana = 10,
+    USDThemePixel = 11,
+    USDThemeCount = 12,
 };
 
 typedef struct {
@@ -124,7 +132,7 @@ typedef struct {
 } USDPrefs;
 
 #define USD_COLOR_CUSTOM 5
-#define USD_PREFS_MAGIC 0xB7ULL // changes whenever the layout below does
+#define USD_PREFS_MAGIC 0xB8ULL // changes whenever the layout below does
 
 static inline USDPrefs USDDefaultPrefs(void) {
     return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7, 0x00C7BE,
@@ -132,13 +140,13 @@ static inline USDPrefs USDDefaultPrefs(void) {
 }
 
 // Bits: 0-7 switches, 8-9 style, 10-12 color, 13-16 sensitivity, 17-20 effect, 21-22 pack, 23 drawer,
-// 24-47 custom color, 48-49 theme.
+// 24-47 custom color, 48-51 theme.
 static inline uint64_t USDPackPrefs(USDPrefs p) {
     return (USD_PREFS_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
            (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) |
            ((uint64_t)(p.style & 3) << 8) | ((uint64_t)(p.color & 7) << 10) | ((uint64_t)(p.sensitivity & 15) << 13) |
            ((uint64_t)(p.effect & 15) << 17) | ((uint64_t)(p.custom & 0xFFFFFF) << 24) |
-           (p.combo ? 128 : 0) | ((uint64_t)(p.pack & 3) << 21) | ((uint64_t)(p.drawer ? 1 : 0) << 23) | ((uint64_t)(p.theme & 3) << 48);
+           (p.combo ? 128 : 0) | ((uint64_t)(p.pack & 3) << 21) | ((uint64_t)(p.drawer ? 1 : 0) << 23) | ((uint64_t)(p.theme & 15) << 48);
 }
 
 static inline USDPrefs USDUnpackPrefs(uint64_t v) {
@@ -158,7 +166,7 @@ static inline USDPrefs USDUnpackPrefs(uint64_t v) {
     p.combo = (v & 128) != 0;
     p.pack = (USDPack)((v >> 21) & 3);
     p.drawer = ((v >> 23) & 1) != 0;
-    p.theme = (USDTheme)((v >> 48) & 3);
+    p.theme = (USDTheme)MIN((int)USDThemeCount - 1, (int)((v >> 48) & 15));
     p.custom = (v >> 24) & 0xFFFFFF;
     return p;
 }

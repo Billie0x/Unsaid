@@ -103,7 +103,9 @@
 @interface USDTile : UIControl
 @property (nonatomic, readonly) NSInteger value;
 @property (nonatomic, readonly) UIImageView *symbol;
+@property (nonatomic, readonly) UILabel *name;
 @property (nonatomic, strong) UIView *preview; // takes the place of the symbol
+@property (nonatomic) NSInteger look;          // the color the preview was drawn in
 @end
 
 // One character stands in where iOS has no fitting symbol.
@@ -118,9 +120,7 @@ static UIImage *tileImage(NSString *name) {
     }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 
-@implementation USDTile {
-    UILabel *_name;
-}
+@implementation USDTile
 
 - (instancetype)initWithValue:(NSInteger)value name:(NSString *)name symbol:(NSString *)symbol {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
@@ -187,7 +187,15 @@ static UIImage *tileImage(NSString *name) {
 
 @end
 
-// Subclasses say what there is to choose. Four tiles a row; the last one fills what is left.
+// A drag that starts on a tile still slides the row.
+@interface USDSlidingRow : UIScrollView
+@end
+
+@implementation USDSlidingRow
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view { return YES; }
+@end
+
+// Subclasses say what there is to choose.
 @interface USDTilesCell : PSTableCell
 - (NSArray<NSArray *> *)options; // value, name, symbol
 - (NSString *)key;
@@ -195,20 +203,32 @@ static UIImage *tileImage(NSString *name) {
 - (BOOL)usableIn:(USDPrefs)prefs;
 - (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs;
 - (void)chose:(USDTile *)tile;
+- (NSUInteger)across; // tiles in a row
+- (CGFloat)spare;     // room to leave free under the tiles
+- (BOOL)slides;       // one long row to slide through
+- (void)refresh;
 @end
 
 @implementation USDTilesCell {
     NSArray<USDTile *> *_tiles;
+    USDSlidingRow *_row;
+    BOOL _placed;
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
     if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
     self.selectionStyle = UITableViewCellSelectionStyleNone;
+    if (self.slides) {
+        _row = [USDSlidingRow new];
+        _row.showsHorizontalScrollIndicator = NO;
+        _row.alwaysBounceHorizontal = YES;
+        [self.contentView addSubview:_row];
+    }
     NSMutableArray *tiles = [NSMutableArray new];
     for (NSArray *option in self.options) {
         USDTile *tile = [[USDTile alloc] initWithValue:[option[0] integerValue] name:option[1] symbol:option[2]];
         [tile addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
-        [self.contentView addSubview:tile];
+        [_row ?: self.contentView addSubview:tile];
         [tiles addObject:tile];
     }
     _tiles = tiles;
@@ -221,19 +241,43 @@ static UIImage *tileImage(NSString *name) {
     [super layoutSubviews];
     CGSize size = self.contentView.bounds.size;
     const CGFloat edge = 12, gap = 8;
-    const NSUInteger across = 4;
+    if (_row) {
+        CGFloat w = floor((size.width - edge - 3 * gap) / 3.5); // half a tile peeks out, so it is clear there are more
+        _row.frame = self.contentView.bounds;
+        _row.contentSize = CGSizeMake(2 * edge + _tiles.count * (w + gap) - gap, size.height);
+        [_tiles enumerateObjectsUsingBlock:^(USDTile *tile, NSUInteger i, BOOL *stop) {
+            tile.frame = CGRectMake(edge + i * (w + gap), edge, w, size.height - 2 * edge);
+        }];
+        [self.contentView bringSubviewToFront:_row];
+        if (!_placed && size.width > 0) {
+            _placed = YES;
+            [self showChosen:NO];
+        }
+        return;
+    }
+    const NSUInteger across = self.across;
     NSUInteger count = _tiles.count, rows = (count + across - 1) / across;
-    CGFloat w = (size.width - 2 * edge - (across - 1) * gap) / across, h = (size.height - 2 * edge - (rows - 1) * gap) / rows;
+    CGFloat w = (size.width - 2 * edge - (across - 1) * gap) / across, h = (size.height - self.spare - 2 * edge - (rows - 1) * gap) / rows;
     [_tiles enumerateObjectsUsingBlock:^(USDTile *tile, NSUInteger i, BOOL *stop) {
-        NSUInteger x = i % across, wide = i + 1 == count ? across - x : 1;
-        tile.frame = CGRectMake(edge + x * (w + gap), edge + (i / across) * (h + gap), wide * w + (wide - 1) * gap, h);
+        tile.frame = CGRectMake(edge + (i % across) * (w + gap), edge + (i / across) * (h + gap), w, h);
         [self.contentView bringSubviewToFront:tile]; // above the cell's own empty label
     }];
+}
+
+// Brings the chosen tile to the middle of a sliding row.
+- (void)showChosen:(BOOL)animated {
+    NSInteger chosen = [self chosenIn:USDStoredPrefs()];
+    for (USDTile *tile in _tiles) {
+        if (tile.value != chosen) continue;
+        CGFloat most = MAX(0, _row.contentSize.width - _row.bounds.size.width);
+        [_row setContentOffset:CGPointMake(MIN(most, MAX(0, tile.center.x - _row.bounds.size.width / 2)), 0) animated:animated];
+    }
 }
 
 - (void)tapped:(USDTile *)tile {
     if (USDStoredPrefs().haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
     USDSave(self.key, @(tile.value));
+    [self showChosen:YES];
     [self chose:tile];
 }
 
@@ -254,21 +298,117 @@ static UIImage *tileImage(NSString *name) {
 - (BOOL)usableIn:(USDPrefs)prefs { return YES; }
 - (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs {}
 - (void)chose:(USDTile *)tile {}
+- (NSUInteger)across { return 4; }
+- (CGFloat)spare { return 0; }
+- (BOOL)slides { return NO; }
+
+@end
+
+// The wide button under the animations. It rolls, then plays whatever came up.
+@interface USDDice : USDTile
+@end
+
+@implementation USDDice {
+    NSUInteger _roll;
+}
+
+- (instancetype)init {
+    if (!(self = [super initWithValue:USDEffectSurprise name:@"Surprise Me" symbol:@"die.face.5.fill"])) return nil;
+    self.accessibilityHint = @"Plays a different animation each time";
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.bounds.size;
+    CGFloat text = [self.name sizeThatFits:size].width, left = (size.width - text - 38) / 2;
+    self.symbol.bounds = CGRectMake(0, 0, 30, 30);
+    self.symbol.center = CGPointMake(left + 15, size.height / 2);
+    self.name.frame = CGRectMake(left + 38, 0, text + 2, size.height);
+}
+
+- (void)showChosen:(BOOL)chosen accent:(UIColor *)accent {
+    [super showChosen:chosen accent:accent];
+    self.name.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    self.name.textColor = chosen ? accent : UIColor.labelColor;
+    [self setNeedsLayout];
+}
+
+- (void)face:(NSUInteger)dots {
+    self.symbol.image = tileImage([NSString stringWithFormat:@"die.face.%lu.fill", (unsigned long)dots]);
+}
+
+- (void)rollThen:(void (^)(void))landed {
+    NSUInteger roll = ++_roll;
+    const NSUInteger turns = 7;
+    for (NSUInteger i = 1; i <= turns; i++) {
+        // Slower and slower, like a real one.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.03 * i + 0.006 * i * i) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (roll != self->_roll) return; // tapped again
+            [self face:1 + arc4random_uniform(6)];
+            if (i == turns) landed();
+        });
+    }
+    CAKeyframeAnimation *spin = [CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.values = @[@0, @(M_PI * 1.6), @(M_PI * 2.12), @(M_PI * 2)];
+    CAKeyframeAnimation *hop = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+    hop.values = @[@0, @-13, @0, @-4, @0];
+    CAAnimationGroup *both = [CAAnimationGroup animation];
+    both.animations = @[spin, hop];
+    both.duration = 0.5;
+    [self.symbol.layer addAnimation:both forKey:@"roll"];
+}
 
 @end
 
 @interface USDEffectCell : USDTilesCell
 @end
 
-@implementation USDEffectCell
+@implementation USDEffectCell {
+    USDDice *_dice;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
+    if (!(self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier])) return nil;
+    _dice = [USDDice new];
+    [_dice addTarget:self action:@selector(rolled) forControlEvents:UIControlEventTouchUpInside];
+    [self.contentView addSubview:_dice];
+    [self refresh];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.contentView.bounds.size;
+    _dice.frame = CGRectMake(12, size.height - 12 - 50, size.width - 24, 50);
+    [self.contentView bringSubviewToFront:_dice];
+}
+
+- (void)refresh {
+    [super refresh];
+    USDPrefs prefs = USDStoredPrefs();
+    [_dice showChosen:prefs.effect == USDEffectSurprise accent:USDAccentColor(prefs)];
+    _dice.enabled = prefs.crumble;
+    _dice.alpha = prefs.crumble ? 1 : 0.4;
+}
+
+- (void)rolled {
+    USDSave(self.key, @(USDEffectSurprise));
+    USDPrefs prefs = USDStoredPrefs();
+    if (prefs.haptics) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    __weak typeof(self) weakSelf = self;
+    [_dice rollThen:^{ [weakSelf chose:self->_dice]; }];
+}
+
+- (NSUInteger)across { return 5; }
+- (CGFloat)spare { return 58; }
 
 - (NSArray<NSArray *> *)options {
     return @[@[@(USDEffectDust), @"Dust", @"sparkles"], @[@(USDEffectVacuum), @"Vacuum", @"tornado"],
              @[@(USDEffectShatter), @"Shatter", @"square.grid.3x3.fill"], @[@(USDEffectBurn), @"Burn", @"flame.fill"],
              @[@(USDEffectConfetti), @"Confetti", @"gift.fill"], @[@(USDEffectBlackHole), @"Black Hole", @"largecircle.fill.circle"],
              @[@(USDEffectGlitch), @"Glitch", @"waveform.path.ecg"], @[@(USDEffectMelt), @"Melt", @"drop.fill"],
-             @[@(USDEffectInk), @"Ink", @"paintbrush.pointed.fill"], @[@(USDEffectPixelate), @"Pixelate", @"checkerboard.rectangle"],
-             @[@(USDEffectSurprise), @"Surprise", @"shuffle"]];
+             @[@(USDEffectInk), @"Ink", @"paintbrush.pointed.fill"], @[@(USDEffectPixelate), @"Pixelate", @"checkerboard.rectangle"]];
 }
 
 - (NSString *)key { return @"effect"; }
@@ -314,15 +454,21 @@ static UIImage *tileImage(NSString *name) {
 @implementation USDThemeCell
 
 - (NSArray<NSArray *> *)options {
-    return @[@[@(USDThemeClassic), @"Classic", @""], @[@(USDThemeGlass), @"Glass", @""],
-             @[@(USDThemeNeon), @"Neon", @""], @[@(USDThemeMinimal), @"Minimal", @""]];
+    NSArray *names = @[@"Classic", @"Glass", @"Neon", @"Minimal", @"Wave", @"Dots", @"Rainbow", @"Candy", @"Tape", @"Wood", @"Katana", @"Pixel"];
+    NSMutableArray *options = [NSMutableArray new];
+    for (NSUInteger i = 0; i < USDThemeCount; i++) [options addObject:@[@(i), names[i], @""]];
+    return options;
 }
 
+- (BOOL)slides { return YES; }
 - (NSString *)key { return @"theme"; }
 - (NSInteger)chosenIn:(USDPrefs)prefs { return prefs.theme; }
 
 // Each tile holds a small real ruler.
 - (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs {
+    NSInteger look = (NSInteger)prefs.color << 24 | prefs.custom;
+    if (tile.preview && tile.look == look) return;
+    tile.look = look;
     prefs.theme = (USDTheme)tile.value;
     USDRulerView *ruler = [[USDRulerView alloc] initWithFrame:CGRectMake(0, 0, 128, 44) thumbSize:CGSizeMake(48, 44) prefs:prefs];
     ruler.thumbX = 66;

@@ -195,10 +195,10 @@ static void runTests(UIView *root) {
     [odd removeFromSuperview];
     UITextField *plain = [[UITextField alloc] initWithFrame:CGRectMake(20, 380, 340, 40)];
     [root addSubview:plain];
-    plain.text = @"one two";
+    plain.text = @"one fig";
     [plain becomeFirstResponder];
     for (int i = 0; i < 3; i++) [plain deleteBackward];
-    check(@"single-line fields too", inDrawer(76, @"two"), @"1");
+    check(@"single-line fields too", inDrawer(76, @"fig"), @"1");
     plain.text = @"";
     plain.secureTextEntry = YES;
     plain.text = @"secret";

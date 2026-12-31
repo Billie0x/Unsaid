@@ -93,18 +93,18 @@ static void runTests(UIView *root) {
     drag(8, USDPhaseCommit, 900, USDSnapNone);
     check(@"past the start", view.text, @"");
 
-    put(view, @"one two three", 13);
+    put(view, @"one six three", 13);
     drag(60, USDPhaseCommit, 5, USDSnapNone);
     drag(61, USDPhaseCommit, 4, USDSnapNone);
     drag(62, USDPhaseCommit, 2, USDSnapNone);
     check(@"three removals", view.text, @"on");
     drag(63, USDPhaseDrawer, 0, USDSnapNone);
-    check(@"the drawer opens", [NSString stringWithFormat:@"%d", tap(view.window, @"two")], @"1");
-    check(@"the tapped text comes back", view.text, @"ontwo ");
+    check(@"the drawer opens", [NSString stringWithFormat:@"%d", tap(view.window, @"six")], @"1");
+    check(@"the tapped text comes back", view.text, @"onsix ");
     drag(64, USDPhaseUndo, 0, USDSnapNone);
-    check(@"swipe up still takes the newest", view.text, @"ontwo e ");
+    check(@"swipe up still takes the newest", view.text, @"onsix e ");
     drag(65, USDPhaseDrawer, 0, USDSnapNone);
-    check(@"what came back is gone from the drawer", [NSString stringWithFormat:@"%d", tap(view.window, @"two")], @"0");
+    check(@"what came back is gone from the drawer", [NSString stringWithFormat:@"%d", tap(view.window, @"six")], @"0");
     drag(66, USDPhaseMove, 0, USDSnapNone);
     drag(66, USDPhaseCancel, 0, USDSnapNone);
 
@@ -261,7 +261,8 @@ static void showEffect(UIView *root, NSInteger effect) {
     put(view, @"Wow that's an amazing keyboard", 30);
     // The pictures are of the last frame drawn, so let the text appear first.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        view.window.layer.speed = 0.07;
+        // These two take longer to get going.
+        view.window.layer.speed = effect == USDEffectBlackHole || effect == USDEffectMelt ? 0.115 : 0.07;
         drag(1, USDPhaseCommit, 16, USDSnapNone);
     });
 }

@@ -42,7 +42,7 @@ In five colors, or any color you pick.
 | 📏 **Down for sentences** | Slide your finger down while dragging to take whole sentences. |
 | ✋ **Up to cancel** | Slide up before you let go, and nothing happens. |
 | ↩️ **Swipe up to restore** | Swipe up from backspace to bring the last text back, and again for older text. |
-| 🗑️ **Trash Drawer** | Swipe up and keep holding to see your last 10 removals. Tap the one you want back. |
+| 🗑️ **Trash Drawer** | Swipe up and keep holding to see the last 10 things you deleted, with a slide or the normal way. Tap the one you want back. |
 | 🔥 **Combo Mode** | Remove text several times in a row and the effects grow, with an x2, x3, x4 counter. |
 | 🔊 **Sound packs** | Natural, Keyboard, Retro or Samurai, on top of each animation's own sound. Quiet in silent mode. |
 | 🖍️ **Marked your way** | Highlight, strikethrough or a normal selection. |

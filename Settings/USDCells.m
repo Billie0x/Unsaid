@@ -454,7 +454,8 @@ static UIImage *tileImage(NSString *name) {
 @implementation USDThemeCell
 
 - (NSArray<NSArray *> *)options {
-    NSArray *names = @[@"Classic", @"Glass", @"Neon", @"Minimal", @"Wave", @"Dots", @"Rainbow", @"Candy", @"Tape", @"Wood", @"Katana", @"Pixel"];
+    NSArray *names = @[@"Classic", @"Glass", @"Neon", @"Minimal", @"Wave", @"Dots", @"Rainbow", @"Candy", @"Tape", @"Wood", @"Katana", @"Pixel",
+                       @"Galaxy", @"Lava", @"Ice", @"Piano", @"Circuit", @"Bamboo", @"Sunset", @"Film"];
     NSMutableArray *options = [NSMutableArray new];
     for (NSUInteger i = 0; i < USDThemeCount; i++) [options addObject:@[@(i), names[i], @""]];
     return options;
@@ -470,12 +471,40 @@ static UIImage *tileImage(NSString *name) {
     if (tile.preview && tile.look == look) return;
     tile.look = look;
     prefs.theme = (USDTheme)tile.value;
+    prefs.pet = USDPetNone;
     USDRulerView *ruler = [[USDRulerView alloc] initWithFrame:CGRectMake(0, 0, 128, 44) thumbSize:CGSizeMake(48, 44) prefs:prefs];
     ruler.thumbX = 66;
     tile.preview = ruler;
 }
 
 @end
+
+@interface USDPetCell : USDTilesCell
+@end
+
+@implementation USDPetCell
+
+- (NSArray<NSArray *> *)options {
+    return @[@[@(USDPetNone), @"Off", @"nosign"], @[@(USDPetCat), @"Cat", @""], @[@(USDPetGhost), @"Ghost", @""], @[@(USDPetSamurai), @"Samurai", @""]];
+}
+
+- (NSString *)key { return @"pet"; }
+- (NSInteger)chosenIn:(USDPrefs)prefs { return prefs.pet; }
+
+// The samurai wears the picked color.
+- (void)decorate:(USDTile *)tile prefs:(USDPrefs)prefs {
+    NSInteger look = (NSInteger)prefs.color << 24 | prefs.custom;
+    if (tile.value == USDPetNone || (tile.preview && tile.look == look)) return;
+    tile.look = look;
+    USDPetView *pet = [[USDPetView alloc] initWithPet:(USDPet)tile.value accent:USDAccentColor(prefs)];
+    UIView *stand = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 56, 34)];
+    pet.center = CGPointMake(28, 34 - pet.bounds.size.height / 2);
+    [stand addSubview:pet];
+    tile.preview = stand;
+}
+
+@end
+
 #pragma mark - Counter
 @interface USDCounterCell : PSTableCell
 @end

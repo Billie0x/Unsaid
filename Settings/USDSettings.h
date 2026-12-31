@@ -1,4 +1,5 @@
 #import "../Crumble.h"
+#import "../Pet.h"
 #import "../RulerView.h"
 #import "../Sounds.h"
 

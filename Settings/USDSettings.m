@@ -1,5 +1,6 @@
 #import "USDSettings.h"
 #import "../Crumble.m"
+#import "../Pet.m"
 #import "../RulerView.m"
 #import "../Sounds.m"
 

@@ -3,7 +3,7 @@
 #import "USDHeaderView.h"
 #import "USDSettings.h"
 
-static const CGFloat kHeader = 252, kCredit = 96;
+static const CGFloat kCredit = 96;
 
 // Symbol and tile color for each row that has an icon.
 static NSDictionary<NSString *, NSArray *> *rowIcons(void) {
@@ -14,6 +14,7 @@ static NSDictionary<NSString *, NSArray *> *rowIcons(void) {
         @"sentences": @[@"text.quote", UIColor.systemIndigoColor],
         @"crumble": @[@"sparkles", UIColor.systemPurpleColor],
         @"combo": @[@"bolt.fill", UIColor.systemYellowColor],
+        @"boss": @[@"heart.fill", UIColor.systemRedColor],
         @"drawer": @[@"tray.full.fill", UIColor.systemRedColor],
         @"sounds": @[@"speaker.wave.2.fill", UIColor.systemTealColor],
         @"haptics": @[@"waveform", UIColor.systemPinkColor],
@@ -48,7 +49,7 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
-    _header = [[USDHeaderView alloc] initWithFrame:CGRectMake(0, 0, 320, kHeader)];
+    _header = [[USDHeaderView alloc] initWithFrame:CGRectMake(0, 0, 320, USDHeaderHeight())];
     _credit = [[USDCreditView alloc] initWithFrame:CGRectMake(0, 0, 320, kCredit)];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(tint) name:USDSettingsChanged object:nil];
     [self tint];
@@ -58,8 +59,9 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
     [super viewDidLayoutSubviews];
     // A table only notices a header's new width when the header is set again.
     CGFloat width = self.table.bounds.size.width;
-    if (self.table.tableHeaderView != _header || _header.frame.size.width != width) {
-        _header.frame = CGRectMake(0, 0, width, kHeader);
+    CGSize header = CGSizeMake(width, USDHeaderHeight());
+    if (self.table.tableHeaderView != _header || !CGSizeEqualToSize(_header.frame.size, header)) {
+        _header.frame = CGRectMake(0, 0, header.width, header.height);
         self.table.tableHeaderView = _header;
     }
     if (self.table.tableFooterView != _credit || _credit.frame.size.width != width) {
@@ -71,6 +73,7 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 // The page takes on the color chosen for the ruler.
 - (void)tint {
     self.view.tintColor = USDAccent();
+    [self.view setNeedsLayout]; // the card grows for a pet
 }
 
 - (NSArray *)specifiers {
@@ -111,7 +114,7 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 - (void)resetSettings {
     [self ask:@"Reset Settings?" message:@"Every setting goes back to how it was at first. Your stats stay."
         thenClear:@[@"enabled", @"style", @"color", @"customColor", @"sensitivity", @"wordSnap", @"undo", @"haptics",
-                    @"sentences", @"crumble", @"effect", @"sounds", @"combo", @"drawer", @"pack", @"theme"]];
+                    @"sentences", @"crumble", @"effect", @"sounds", @"combo", @"drawer", @"pack", @"theme", @"pet", @"boss"]];
 }
 
 - (void)resetStats {

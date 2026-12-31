@@ -4,6 +4,14 @@
 static NSString *const kSentence = @"Wow that's an amazing keyboard";
 static const CGFloat kKeyWidth = 50, kRulerHeight = 44;
 
+static CGFloat petRoom(USDPrefs prefs) {
+    return prefs.pet == USDPetNone ? 0 : 22;
+}
+
+CGFloat USDHeaderHeight(void) {
+    return 252 + petRoom(USDStoredPrefs());
+}
+
 static UIImage *picture(Class owner, NSString *name) {
     return [UIImage imageNamed:name inBundle:[NSBundle bundleForClass:owner] compatibleWithTraitCollection:nil];
 }
@@ -94,7 +102,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     _version.frame = CGRectMake(w - 18 - 54, 22, 54, 24);
     _field.frame = CGRectMake(18, 90, w - 36, 44);
     _text.frame = CGRectInset(_field.bounds, 14, 0);
-    _hint.frame = CGRectMake(18, 200, w - 36, 18);
+    _hint.frame = CGRectMake(18, 200 + petRoom(_prefs), w - 36, 18);
     if (_ruler.frame.size.width != w - 36) [self makeRuler];
 }
 
@@ -102,7 +110,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     [_ruler removeFromSuperview];
     CGFloat w = _card.bounds.size.width - 36;
     if (w < 100) return;
-    _ruler = [[USDRulerView alloc] initWithFrame:CGRectMake(18, 146, w, kRulerHeight)
+    _ruler = [[USDRulerView alloc] initWithFrame:CGRectMake(18, 146 + petRoom(_prefs), w, kRulerHeight)
                                        thumbSize:CGSizeMake(kKeyWidth, kRulerHeight) prefs:_prefs];
     _ruler.thumbX = w;
     [_card addSubview:_ruler];
@@ -118,6 +126,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     _background.colors = @[(id)[UIColor colorWithHue:h saturation:0.85 * vivid brightness:0.62 alpha:1].CGColor,
                            (id)[UIColor colorWithHue:h saturation:0.85 * vivid brightness:0.26 alpha:1].CGColor,
                            (id)[UIColor colorWithHue:h saturation:0.6 * vivid brightness:0.09 alpha:1].CGColor];
+    [self setNeedsLayout];
     if (_dragging || _refilling) return;
     [self makeRuler];
     [self showMarked:0];

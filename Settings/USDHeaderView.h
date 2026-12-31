@@ -1,5 +1,7 @@
 #import <UIKit/UIKit.h>
 
+CGFloat USDHeaderHeight(void); // a pet on the ruler needs some room
+
 // The card at the top, with a backspace key you can drag to try.
 @interface USDHeaderView : UIView
 @end

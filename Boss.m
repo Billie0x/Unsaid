@@ -72,6 +72,7 @@ static UIFont *rounded(CGFloat size, UIFontWeight weight) {
     _last = time;
     _visit++;
     if (!_card || _card.window != window) [self enter:window];
+    _face.image = _calm; // ready for the next hit
     _name.text = _full < 150 ? @"The Overthinker" : _full < 400 ? @"Wall of Text" : @"The Novel";
     [self showHealth:left wound:length];
 }
@@ -224,7 +225,7 @@ static UIFont *rounded(CGFloat size, UIFontWeight weight) {
             self->_face.alpha = 0.5;
         } completion:nil];
     }
-    [UIView animateWithDuration:0.35 delay:1.5 options:UIViewAnimationOptionBeginFromCurrentState animations:^{ sign.alpha = 0; }
+    [UIView animateWithDuration:0.35 delay:1.5 options:0 animations:^{ sign.alpha = 0; }
                      completion:^(BOOL done) { [sign removeFromSuperview]; }];
     [self leave:1.7];
 }

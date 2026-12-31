@@ -295,7 +295,7 @@ UIImage *USDPixelImage(const char *const *rows, UIColor *accent) {
         z.center = CGPointMake(from.x - 10, from.y - 20);
         z.transform = CGAffineTransformMakeScale(1.5, 1.5);
     } completion:nil];
-    [UIView animateWithDuration:0.5 delay:1 options:UIViewAnimationOptionBeginFromCurrentState animations:^{ z.alpha = 0; }
+    [UIView animateWithDuration:0.5 delay:1 options:0 animations:^{ z.alpha = 0; }
                      completion:^(BOOL done) { [z removeFromSuperview]; }];
     [self later:@selector(snore) after:1.2];
 }

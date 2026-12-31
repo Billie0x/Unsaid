@@ -7,6 +7,7 @@
 #import <Foundation/Foundation.h>
 #import <notify.h>
 
+// The package was once called this. Keeping it here keeps everyone's settings and stats.
 #define USD_DOMAIN "com.unsaid.tweak"
 #define USD_NOTE_SCRUB USD_DOMAIN ".scrub"   // keyboard -> app
 #define USD_NOTE_ACK USD_DOMAIN ".ack"       // app -> keyboard
@@ -90,22 +91,28 @@ typedef struct {
     BOOL enabled, haptics, wordSnap, undo, crumble, sounds, sentences;
     USDStyle style;
     USDEffect effect;
-    uint8_t color;       // 0 red, 1 blue, 2 purple, 3 orange, 4 green
+    uint8_t color;       // 0 red, 1 blue, 2 purple, 3 orange, 4 green, 5 custom
     uint8_t sensitivity; // points of travel per character, 3...14
+    uint32_t custom;     // 0xRRGGBB, used by color 5
 } USDPrefs;
 
+#define USD_COLOR_CUSTOM 5
+#define USD_PREFS_MAGIC 0xB6ULL // changes whenever the layout below does
+
 static inline USDPrefs USDDefaultPrefs(void) {
-    return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7};
+    return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7, 0x00C7BE};
 }
 
+// Bits: 0-6 switches, 8-9 style, 10-12 color, 13-16 sensitivity, 17-19 effect, 24-47 custom color.
 static inline uint64_t USDPackPrefs(USDPrefs p) {
-    return (USD_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
-           (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) | ((uint64_t)p.style << 8) | ((uint64_t)p.color << 16) |
-           ((uint64_t)p.sensitivity << 24) | ((uint64_t)p.effect << 32);
+    return (USD_PREFS_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
+           (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) |
+           ((uint64_t)(p.style & 3) << 8) | ((uint64_t)(p.color & 7) << 10) | ((uint64_t)(p.sensitivity & 15) << 13) |
+           ((uint64_t)(p.effect & 7) << 17) | ((uint64_t)(p.custom & 0xFFFFFF) << 24);
 }
 
 static inline USDPrefs USDUnpackPrefs(uint64_t v) {
-    if ((v >> 56) != USD_MAGIC) return USDDefaultPrefs();
+    if ((v >> 56) != USD_PREFS_MAGIC) return USDDefaultPrefs();
     USDPrefs p;
     p.enabled = (v & 1) != 0;
     p.haptics = (v & 2) != 0;
@@ -114,13 +121,13 @@ static inline USDPrefs USDUnpackPrefs(uint64_t v) {
     p.crumble = (v & 16) != 0;
     p.sounds = (v & 32) != 0;
     p.sentences = (v & 64) != 0;
-    p.style = (USDStyle)((v >> 8) & 0xFF);
-    p.color = (v >> 16) & 0xFF;
-    p.effect = (USDEffect)MIN((int)USDEffectSurprise, (int)((v >> 32) & 0xFF));
-    p.sensitivity = MIN(14, MAX(3, (int)((v >> 24) & 0xFF)));
+    p.style = (USDStyle)((v >> 8) & 3);
+    p.color = (v >> 10) & 7;
+    p.sensitivity = MIN(14, MAX(3, (int)((v >> 13) & 15)));
+    p.effect = (USDEffect)MIN((int)USDEffectSurprise, (int)((v >> 17) & 7));
+    p.custom = (v >> 24) & 0xFFFFFF;
     return p;
 }
-
 static inline NSInteger USDReadInt(CFStringRef key, NSInteger fallback) {
     id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, CFSTR(USD_DOMAIN)));
     return [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : fallback;
@@ -138,7 +145,8 @@ static inline USDPrefs USDStoredPrefs(void) {
     p.sounds = USDReadInt(CFSTR("sounds"), d.sounds) != 0;
     p.sentences = USDReadInt(CFSTR("sentences"), d.sentences) != 0;
     p.style = (USDStyle)USDReadInt(CFSTR("style"), d.style);
-    p.color = (uint8_t)USDReadInt(CFSTR("color"), d.color);
+    p.color = (uint8_t)MIN(USD_COLOR_CUSTOM, MAX(0, USDReadInt(CFSTR("color"), d.color)));
+    p.custom = (uint32_t)(USDReadInt(CFSTR("customColor"), d.custom) & 0xFFFFFF);
     p.effect = (USDEffect)MIN(USDEffectSurprise, MAX(0, USDReadInt(CFSTR("effect"), d.effect)));
     p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
     return p;

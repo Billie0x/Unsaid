@@ -34,7 +34,7 @@ newer devices.
 - `Scrubber.m` runs where the keyboard is drawn: gesture, ruler, haptics.
 - `TextEngine.m` runs in the app: marking, deleting, restoring.
 - `Crumble.m` draws the animations, `Sounds.m` makes and plays the sounds (in the app).
-- `Sounds.m` writes its three small sounds to the app's temporary folder.
+- `Sounds.m` writes its eight small sounds to the app's temporary folder. Each animation has its own.
 - `Shared.h` is the link between them. From iOS 17 they are separate processes,
   so they exchange small Darwin notification states. No text is ever sent, only
   a character count.

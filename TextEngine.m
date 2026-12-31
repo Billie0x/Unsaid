@@ -316,7 +316,9 @@ static NSUInteger wordCount(NSString *text) {
 - (void)commit:(USDMessage)m input:(UIResponder<UITextInput> *)input {
     [self clearOverlay];
     BOOL secure = [input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry;
-    if (m.count && USDCurrentPrefs().sounds) USDPlay(USDSoundRemove);
+    USDPrefs prefs = USDCurrentPrefs();
+    prefs.effect = USDPickEffect(prefs.effect);
+    if (m.count) USDPlayRemoved(prefs, prefs.effect);
     if (_text) {
         UITextRange *range = [self markedRangeFor:input];
         if (range) {
@@ -329,7 +331,7 @@ static NSUInteger wordCount(NSString *text) {
                 if (_history.count > kHistory) [_history removeObjectAtIndex:0];
                 [self report:m.session letters:_markedCount words:wordCount(removal.text)];
             }
-            [self crumble:range in:input];
+            [self crumble:range in:input prefs:prefs];
             [self remove:range from:input];
         } else if (_originalRange) {
             input.selectedTextRange = _originalRange;
@@ -364,8 +366,7 @@ static NSUInteger wordCount(NSString *text) {
     return rects;
 }
 
-- (void)crumble:(UITextRange *)range in:(UIResponder<UITextInput> *)input {
-    USDPrefs prefs = USDCurrentPrefs();
+- (void)crumble:(UITextRange *)range in:(UIResponder<UITextInput> *)input prefs:(USDPrefs)prefs {
     UIWindow *window = [self viewOf:input].window;
     if (!prefs.crumble || !window) return;
     // Backspace sits a little below the middle of the keyboard, at its right edge.

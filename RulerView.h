@@ -2,6 +2,7 @@
 #import "Shared.h"
 
 UIColor *USDAccentColor(USDPrefs prefs);
+UIColor *USDColorOn(UIColor *background); // white, or near black on a light color
 
 // The ruler with the backspace thumb. Used by the keyboard and by the demo in Settings.
 @interface USDRulerView : UIView

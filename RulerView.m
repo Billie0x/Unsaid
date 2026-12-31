@@ -1,7 +1,38 @@
 #import "RulerView.h"
 
+static CGFloat lightness(CGFloat r, CGFloat g, CGFloat b) {
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+// The picked color as it is, except near black on dark and near white on light,
+// where marked text and buttons would disappear.
+static UIColor *customColor(uint32_t rgb) {
+    CGFloat r = ((rgb >> 16) & 0xFF) / 255.0, g = ((rgb >> 8) & 0xFF) / 255.0, b = (rgb & 0xFF) / 255.0;
+    CGFloat light = lightness(r, g, b);
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+        if (t.userInterfaceStyle == UIUserInterfaceStyleDark && light < 0.25) {
+            CGFloat mix = (0.35 - light) / (1 - light);
+            return [UIColor colorWithRed:r + (1 - r) * mix green:g + (1 - g) * mix blue:b + (1 - b) * mix alpha:1];
+        }
+        if (t.userInterfaceStyle != UIUserInterfaceStyleDark && light > 0.85) {
+            CGFloat scale = 0.78 / light;
+            return [UIColor colorWithRed:r * scale green:g * scale blue:b * scale alpha:1];
+        }
+        return [UIColor colorWithRed:r green:g blue:b alpha:1];
+    }];
+}
+
+UIColor *USDColorOn(UIColor *background) {
+    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+        CGFloat r = 0, g = 0, b = 0, a = 0;
+        [[background resolvedColorWithTraitCollection:t] getRed:&r green:&g blue:&b alpha:&a];
+        return lightness(r, g, b) > 0.72 ? [UIColor colorWithWhite:0.1 alpha:1] : UIColor.whiteColor;
+    }];
+}
+
 UIColor *USDAccentColor(USDPrefs prefs) {
     switch (prefs.color) {
+        case USD_COLOR_CUSTOM: return customColor(prefs.custom);
         case 1: return UIColor.systemBlueColor;
         case 2: return UIColor.systemPurpleColor;
         case 3: return UIColor.systemOrangeColor;
@@ -63,7 +94,7 @@ UIColor *USDAccentColor(USDPrefs prefs) {
     [self addSubview:_thumb];
     _icon = [[UIImageView alloc] initWithFrame:_thumb.bounds];
     _icon.contentMode = UIViewContentModeCenter;
-    _icon.tintColor = UIColor.whiteColor;
+    _icon.tintColor = USDColorOn(color);
     [_thumb addSubview:_icon];
     [self updateIcon];
     return self;

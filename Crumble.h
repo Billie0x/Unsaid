@@ -1,6 +1,9 @@
 #import <UIKit/UIKit.h>
 #import "Shared.h"
 
+// Turns Surprise into one of the others, never the same twice in a row.
+USDEffect USDPickEffect(USDEffect effect);
+
 // Areas are in window coordinates. Both do nothing with Reduce Motion on.
 
 // Call before the text goes. Vacuum pulls it towards target, the backspace key.

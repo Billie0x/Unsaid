@@ -23,13 +23,14 @@ On each device, in Notes, Messages, Safari and one App Store app:
 5. Scrub over emoji and flags. None are cut in half.
 6. Slide the finger up while scrubbing. Nothing is deleted.
 7. Swipe up from backspace. The last scrubbed text returns.
-8. Change the colour in Settings. It applies on the next scrub.
+8. Change the color in Settings, also with the color picker. It applies on the next scrub.
 9. In a password field, scrub, then swipe up. Nothing returns.
 10. While dragging, slide down over the space bar. The key's symbol changes and whole sentences are marked.
 11. Remove three things, then swipe up three times. They come back newest first.
 12. Let go after marking a few words. They turn to dust, and typing stays smooth.
-13. With the ringer up and silent mode off, each letter ticks and letting go crunches.
-14. Remove some text, then open Settings. The counter has gone up.
+13. With the ringer up and silent mode off, each letter ticks and letting go plays the sound of the chosen animation.
+14. Remove some text, then open Settings. The counter has gone up. Reset Stats sets it to zero, and it counts again after the next removal.
 15. Hold backspace until it repeats, then slide left without lifting. The ruler appears.
 16. Tap backspace quickly 20 times. 20 characters go.
 17. Hold backspace 10 times in a row. It repeats every time.
+18. Update from 0.4.0. Only one Unsaid is installed, and settings and stats are still there.

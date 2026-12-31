@@ -94,6 +94,14 @@ static UIView *makeStage(UIWindow *window) {
     return stage;
 }
 
+USDEffect USDPickEffect(USDEffect effect) {
+    static USDEffect last = USDEffectSurprise;
+    if (effect != USDEffectSurprise) return effect;
+    USDEffect pick = (USDEffect)arc4random_uniform(USDEffectSurprise);
+    if (pick == last) pick = (USDEffect)((pick + 1) % USDEffectSurprise);
+    return last = pick;
+}
+
 void USDPlayRemoval(UIWindow *window, NSArray<NSValue *> *rects, USDEffect effect, UIColor *accent, CGPoint target) {
     if (!window || UIAccessibilityIsReduceMotionEnabled()) return;
     NSMutableArray<NSValue *> *seen = [NSMutableArray new];
@@ -105,7 +113,7 @@ void USDPlayRemoval(UIWindow *window, NSArray<NSValue *> *rects, USDEffect effec
         total += r.size.width;
     }
     if (total < 1) return;
-    if (effect == USDEffectSurprise) effect = (USDEffect)arc4random_uniform(USDEffectSurprise);
+    effect = USDPickEffect(effect);
 
     // Pictures show the last frame drawn, so they cannot contain the new stage.
     UIView *stage = makeStage(window);

@@ -2,7 +2,9 @@
 // anything else opens the real settings page for a screenshot.
 #import <dlfcn.h>
 #import <objc/message.h>
+#import "../../Boss.h"
 #import "../../Crumble.h"
+#import "../../Pet.h"
 #import "../../RulerView.h"
 #import "../../Scrubber.h"
 #import "../../Sounds.h"
@@ -41,11 +43,23 @@ static int tap(UIView *view, NSString *label) {
     for (UIView *child in [view.subviews copy]) hits += tap(child, label);
     return hits;
 }
-// Every ruler over a row of fake keys, placed the way the keyboard does it.
-static UIView *rulersOverKeys(CGFloat width, CGFloat corner, UIColor *keyColor) {
-    UIView *board = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 56 * USDThemeCount + 14)];
-    for (NSInteger i = 0; i < USDThemeCount; i++) {
-        CGFloat y = 14 + i * 56;
+
+static UIView *findView(UIView *view, NSString *identifier) {
+    if ([view.accessibilityIdentifier isEqualToString:identifier]) return view;
+    for (UIView *child in view.subviews) {
+        UIView *found = findView(child, identifier);
+        if (found) return found;
+    }
+    return nil;
+}
+
+// Ten rulers over rows of fake keys, placed the way the keyboard does it. With pets: one ruler for each.
+static UIView *rulersOverKeys(CGFloat width, CGFloat corner, UIColor *keyColor, NSInteger first, BOOL pets) {
+    NSInteger rows = pets ? USDPetCount - 1 : 10;
+    CGFloat step = pets ? 110 : 56;
+    UIView *board = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, step * rows + 14)];
+    for (NSInteger i = 0; i < rows; i++) {
+        CGFloat y = step - 42 + i * step;
         CGRect backspace = CGRectMake(width - 3 - 42, y, 42, 42);
         NSMutableArray *keys = [@[[NSValue valueWithCGRect:CGRectMake(3, y, 42, 42)], [NSValue valueWithCGRect:backspace]] mutableCopy];
         CGFloat step = (width - 110) / 7;
@@ -57,7 +71,8 @@ static UIView *rulersOverKeys(CGFloat width, CGFloat corner, UIColor *keyColor) 
             [board addSubview:v];
         }
         USDPrefs prefs = USDDefaultPrefs();
-        prefs.theme = (USDTheme)i;
+        prefs.theme = pets ? USDThemeClassic : (USDTheme)(first + i);
+        prefs.pet = pets ? (USDPet)(i + 1) : USDPetNone;
         CGRect grown = CGRectInset(backspace, -USDKeyOverlap, -USDKeyOverlap);
         USDRulerView *ruler = [[USDRulerView alloc] initWithFrame:USDRulerFrame(grown, width) thumbSize:grown.size prefs:prefs];
         ruler.thumbX = width * 0.55;
@@ -68,8 +83,8 @@ static UIView *rulersOverKeys(CGFloat width, CGFloat corner, UIColor *keyColor) 
 }
 
 // Bright green keys must not show anywhere around a ruler.
-static NSUInteger greenPixels(UIView *root, CGFloat corner) {
-    UIView *board = rulersOverKeys(root.bounds.size.width, corner, UIColor.greenColor);
+static NSUInteger greenPixels(UIView *root, CGFloat corner, NSInteger first) {
+    UIView *board = rulersOverKeys(root.bounds.size.width, corner, UIColor.greenColor, first, NO);
     board.backgroundColor = UIColor.blackColor;
     [root addSubview:board];
     UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:board.bounds.size] imageWithActions:^(UIGraphicsImageRendererContext *context) {
@@ -210,6 +225,43 @@ static void runTests(UIView *root) {
     drag(79, USDPhaseMove, 0, USDSnapNone);
     drag(79, USDPhaseCancel, 0, USDSnapNone);
 
+    save(@"boss", @YES);
+    USDPublishPrefs();
+    NSString *(^boss)(void) = ^{ return findView(view.window, @"unsaid.boss").accessibilityValue ?: @"none"; };
+    NSString *(^ko)(void) = ^{ return findView(view.window, @"unsaid.ko") ? @"yes" : @"no"; };
+    NSString *rant = [@"" stringByPaddingToLength:100 withString:@"so anyway " startingAtIndex:0];
+    put(view, @"too short to fight", 18);
+    drag(100, USDPhaseMove, 5, USDSnapNone);
+    check(@"a short message has no boss", boss(), @"none");
+    drag(100, USDPhaseCancel, 0, USDSnapNone);
+    put(view, rant, 100);
+    drag(101, USDPhaseMove, 10, USDSnapNone);
+    check(@"a long message has one, and the slide aims", boss(), @"90/100");
+    drag(101, USDPhaseMove, 0, USDSnapNone);
+    check(@"sliding back takes the aim off", boss(), @"100/100");
+    drag(101, USDPhaseCommit, 25, USDSnapNone);
+    check(@"letting go hits it", boss(), @"75/100");
+    drag(102, USDPhaseUndo, 0, USDSnapNone);
+    check(@"restored text heals it", boss(), @"100/100");
+    view.selectedRange = NSMakeRange(50, 0);
+    drag(103, USDPhaseCommit, 4000, USDSnapNone);
+    check(@"text after the cursor counts too", [boss() stringByAppendingString:ko()], @"50/100no");
+    view.selectedRange = NSMakeRange(50, 0);
+    drag(104, USDPhaseCommit, 30, USDSnapNone);
+    check(@"it stays in the fight when it gets short", boss(), @"20/100");
+    drag(105, USDPhaseCommit, 4000, USDSnapNone);
+    check(@"the last word is a K.O.", [boss() stringByAppendingString:ko()], @"0/100yes");
+    [findView(view.window, @"unsaid.ko") removeFromSuperview];
+    put(view, @"next", 4);
+    drag(106, USDPhaseCommit, 2, USDSnapNone);
+    check(@"after that the fight is over", [boss() stringByAppendingString:ko()], @"noneno");
+    save(@"boss", nil);
+    USDPublishPrefs();
+    put(view, rant, 100);
+    drag(107, USDPhaseMove, 10, USDSnapNone);
+    check(@"no boss while it is off", boss(), @"none");
+    drag(107, USDPhaseCancel, 0, USDSnapNone);
+
     int stat = 0;
     uint64_t counted = 0;
     notify_register_check(USD_NOTE_STAT, &stat);
@@ -252,7 +304,7 @@ static void runTests(UIView *root) {
     check(@"the picked color is used", [NSString stringWithFormat:@"%02lx%02lx%02lx", lround(red * 255), lround(green * 255), lround(blue * 255)], @"fe12ab");
     NSMutableString *ready = [NSMutableString new];
     for (NSInteger pack = 0; pack < USDPackCount; pack++) for (NSInteger i = 0; i < USDSoundCount; i++) [ready appendFormat:@"%d", USDSoundReady(i, pack)];
-    check(@"iOS accepts all the sounds", ready, [@"" stringByPaddingToLength:52 withString:@"1" startingAtIndex:0]);
+    check(@"iOS accepts all the sounds", ready, [@"" stringByPaddingToLength:56 withString:@"1" startingAtIndex:0]);
     prefs = USDDefaultPrefs();
     prefs.effect = USDEffectPixelate;
     prefs.pack = USDPackSamurai;
@@ -263,8 +315,21 @@ static void runTests(UIView *root) {
     check(@"pack, theme and combo survive the trip", [NSString stringWithFormat:@"%d %d %d %d %d %06x", back.effect, back.pack, back.theme, back.combo, back.drawer, back.custom], @"10 3 11 0 1 ffffff");
     check(@"combo counts up and runs out", [NSString stringWithFormat:@"%lu %lu %lu %lu", (unsigned long)USDComboAfter(0, 900), (unsigned long)USDComboAfter(1, 1),
         (unsigned long)USDComboAfter(4, 3), (unsigned long)USDComboAfter(7, 4)], @"1 2 5 1");
-    check(@"no key shows around a ruler, older keys", @(greenPixels(root, 5)).stringValue, @"0");
-    check(@"no key shows around a ruler, iOS 26 keys", @(greenPixels(root, 8.5)).stringValue, @"0");
+    check(@"no key shows around a ruler, older keys", @(greenPixels(root, 5, 0) + greenPixels(root, 5, 10)).stringValue, @"0");
+    check(@"no key shows around a ruler, iOS 26 keys", @(greenPixels(root, 8.5, 0) + greenPixels(root, 8.5, 10)).stringValue, @"0");
+    prefs = USDDefaultPrefs();
+    prefs.theme = USDThemeFilm;
+    prefs.pet = USDPetSamurai;
+    prefs.boss = YES;
+    prefs.custom = 0xFFFFFF;
+    back = USDUnpackPrefs(USDPackPrefs(prefs));
+    check(@"pet, boss and the last ruler survive the trip", [NSString stringWithFormat:@"%d %d %d %d %d %06x", back.theme, back.pet, back.boss, back.drawer, back.effect, back.custom], @"19 3 1 1 0 ffffff");
+    NSMutableString *sizes = [NSMutableString new];
+    for (NSInteger pet = USDPetCat; pet < USDPetCount; pet++) {
+        CGSize size = [[USDPetView alloc] initWithPet:(USDPet)pet accent:UIColor.redColor].bounds.size;
+        [sizes appendFormat:@"%.0fx%.0f ", size.width, size.height];
+    }
+    check(@"every pet is drawn", sizes, @"32x22 24x24 32x30 ");
     BOOL repeated = NO, unpicked = NO;
     USDEffect before = USDEffectSurprise;
     for (int i = 0; i < 200; i++) {
@@ -323,7 +388,8 @@ static UIViewController *settingsPage(NSString *look) {
     BOOL custom = [look isEqualToString:@"custom"] || [look isEqualToString:@"picker"];
     save(@"color", custom ? @(USD_COLOR_CUSTOM) : [look isEqualToString:@"purple"] ? @2 : nil);
     save(@"customColor", custom ? @0xFFD60A : nil);
-    save(@"theme", [look isEqualToString:@"katana"] ? @(USDThemeKatana) : nil);
+    save(@"theme", [look isEqualToString:@"katana"] ? @(USDThemeKatana) : [look isEqualToString:@"petpage"] ? @(USDThemeGalaxy) : nil);
+    save(@"pet", [look hasPrefix:@"pet"] ? @(USDPetCat) : nil);
     save(@"effect", [look isEqualToString:@"dice"] ? @(USDEffectSurprise) : nil);
     save(@"style", [look isEqualToString:@"purple"] ? @1 : nil);
     save(@"totalLetters", @12408);
@@ -351,6 +417,30 @@ static void showDrawer(UIView *root, BOOL combo) {
         drag(10 + i, USDPhaseCommit, 4000, USDSnapNone);
     }];
     if (!combo) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ drag(30, USDPhaseDrawer, 0, USDSnapNone); });
+}
+
+// A long message halfway through its fight, or just after the last hit.
+static void showBoss(UIView *root, BOOL ko) {
+    UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 140, root.bounds.size.width - 40, 220)];
+    view.font = [UIFont systemFontOfSize:22];
+    [root addSubview:view];
+    [USDTextEngine.shared start];
+    save(@"boss", @YES);
+    USDPublishPrefs();
+    [view becomeFirstResponder];
+    NSString *text = @"I have been thinking about what you said last night and honestly I do not even know where to start because";
+    put(view, text, text.length);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        drag(1, USDPhaseCommit, 40, USDSnapNone);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (!ko) {
+                drag(2, USDPhaseMove, 24, USDSnapNone);
+                return;
+            }
+            view.window.layer.speed = 0.12;
+            drag(2, USDPhaseCommit, 4000, USDSnapNone);
+        });
+    });
 }
 
 // Removes some text in slow motion, so a picture catches the dust in the air.
@@ -385,8 +475,9 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
     BOOL test = [look isEqualToString:@"test"];
     NSUInteger effect = [@[@"dust", @"vacuum", @"shatter", @"burn", @"confetti", @"blackhole", @"glitch", @"melt", @"ink", @"pixelate"] indexOfObject:look];
     BOOL dust = effect != NSNotFound, drawer = [look isEqualToString:@"drawer"], combo = [look isEqualToString:@"combo"], rulers = [look hasPrefix:@"rulers"];
+    BOOL pets = [@[@"pets", @"petslight", @"asleep"] containsObject:look], boss = [look isEqualToString:@"boss"] || [look isEqualToString:@"ko"];
     if (dust && effect >= USDEffectSurprise) effect++; // Surprise has no look of its own
-    UIViewController *page = test || dust || drawer || combo || rulers ? [UIViewController new] : settingsPage(look);
+    UIViewController *page = test || dust || drawer || combo || rulers || pets || boss ? [UIViewController new] : settingsPage(look);
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:page];
     self.window.overrideUserInterfaceStyle = [look hasSuffix:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     [self.window makeKeyAndVisible];
@@ -394,10 +485,22 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
         if (test) { runTests(page.view); return; }
         if (dust) { showEffect(page.view, effect); return; }
         if (drawer || combo) { showDrawer(page.view, combo); return; }
-        if (rulers) {
-            UIView *board = rulersOverKeys(page.view.bounds.size.width, 5, UIColor.systemGray2Color);
+        if (boss) { showBoss(page.view, [look isEqualToString:@"ko"]); return; }
+        if (rulers || pets) {
+            UIView *board = rulersOverKeys(page.view.bounds.size.width, 5, UIColor.systemGray2Color, [look isEqualToString:@"rulersnew"] ? 10 : 0, pets);
             board.center = CGPointMake(board.center.x, page.view.bounds.size.height / 2 + 20);
             [page.view addSubview:board];
+            if (pets && ![look isEqualToString:@"asleep"]) { // keep them running and eating
+                __block NSUInteger bites = 0;
+                [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *timer) {
+                    bites++;
+                    for (USDRulerView *ruler in board.subviews) {
+                        if (![ruler isKindOfClass:USDRulerView.class]) continue;
+                        ruler.thumbX = ruler.bounds.size.width * (0.9 - 0.6 * (bites % 40) / 40.0);
+                        [ruler showCount:bites % 40];
+                    }
+                }];
+            }
             return;
         }
         UITableView *table = part(page, @"table");
@@ -405,8 +508,10 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
             [table setContentOffset:CGPointMake(0, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.size.height) animated:NO];
         } else if ([look isEqualToString:@"middle"]) {
             [table setContentOffset:CGPointMake(0, 720) animated:NO];
+        } else if ([look isEqualToString:@"petrow"]) {
+            [table setContentOffset:CGPointMake(0, 480) animated:NO];
         } else if ([look isEqualToString:@"sounds"] || [look isEqualToString:@"dice"]) {
-            [table setContentOffset:CGPointMake(0, 1010) animated:NO];
+            [table setContentOffset:CGPointMake(0, 1180) animated:NO];
         } else if ([look isEqualToString:@"picker"]) {
             tap(table, @"Custom color");
         } else if ([look isEqualToString:@"reset"]) {

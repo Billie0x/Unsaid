@@ -5,8 +5,8 @@ cd "$(dirname "$0")/../.."
 OUT="$1"; APP="$OUT/build/Host.app"; ID=com.unsaid.simhost
 mkdir -p "$APP/UnsaidSettings.bundle"
 CC="xcrun --sdk iphonesimulator clang -target $(uname -m)-apple-ios15.0-simulator -fobjc-arc -fmodules -Wall"
-$CC -o "$APP/Host" tools/sim/main.m TextEngine.m RulerView.m Crumble.m Sounds.m Drawer.m -framework AudioToolbox -framework UIKit -framework QuartzCore
-$CC -bundle -Wl,-undefined,dynamic_lookup -DUSDRulerView=USDSettingsRulerView -Itools/sim -o "$APP/UnsaidSettings.bundle/UnsaidSettings" \
+$CC -o "$APP/Host" tools/sim/main.m TextEngine.m RulerView.m Crumble.m Sounds.m Drawer.m Pet.m Boss.m -framework AudioToolbox -framework UIKit -framework QuartzCore
+$CC -bundle -Wl,-undefined,dynamic_lookup -DUSDRulerView=USDSettingsRulerView -DUSDPetView=USDSettingsPetView -Itools/sim -o "$APP/UnsaidSettings.bundle/UnsaidSettings" \
     Settings/*.m -framework AudioToolbox -framework UIKit -framework QuartzCore
 cp Settings/Resources/* "$APP/UnsaidSettings.bundle/"
 cat > "$APP/Info.plist" <<EOF
@@ -32,7 +32,7 @@ xcrun simctl launch --console-pty "$PHONE" $ID test > "$OUT/tests.txt" 2>&1 & te
 wait $test || true
 cat "$OUT/tests.txt"
 grep -q "RESULT all passed" "$OUT/tests.txt" || status=1
-for look in top middle bottom light purple custom picker reset dust vacuum shatter burn confetti blackhole glitch melt ink pixelate combo drawer katana dice sounds rulers rulerslight; do
+for look in top middle bottom light purple custom picker reset dust vacuum shatter burn confetti blackhole glitch melt ink pixelate combo drawer katana dice sounds rulers rulerslight rulersnew pets petslight asleep petpage petrow boss ko; do
     xcrun simctl launch --terminate-running-process --stdout="$OUT/$look.log" "$PHONE" $ID $look
     sleep 6
     xcrun simctl io "$PHONE" screenshot "$OUT/$look.png"

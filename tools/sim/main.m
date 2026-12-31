@@ -89,6 +89,13 @@ static NSUInteger greenPixels(UIView *root, CGFloat corner) {
     return green;
 }
 
+// Counts its text in its own way, like the fields of some apps.
+@interface OddView : UITextView
+@end
+@implementation OddView
+- (NSString *)textInRange:(UITextRange *)range { return [@"\u200b" stringByAppendingString:[super textInRange:range] ?: @""]; }
+@end
+
 static void runTests(UIView *root) {
     UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 100, 340, 200)];
     UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 320, 340, 40)];
@@ -155,6 +162,53 @@ static void runTests(UIView *root) {
     check(@"what came back is gone from the drawer", [NSString stringWithFormat:@"%d", tap(view.window, @"six")], @"0");
     drag(66, USDPhaseMove, 0, USDSnapNone);
     drag(66, USDPhaseCancel, 0, USDSnapNone);
+
+    NSString *(^inDrawer)(uint16_t, NSString *) = ^(uint16_t session, NSString *label) {
+        drag(session, USDPhaseDrawer, 0, USDSnapNone);
+        return [NSString stringWithFormat:@"%d", tap(view.window, label)];
+    };
+    put(view, @"hello world", 11);
+    for (int i = 0; i < 5; i++) [view deleteBackward];
+    check(@"normal backspace works", view.text, @"hello ");
+    check(@"normal backspace goes in the drawer", inDrawer(70, @"world"), @"1");
+    check(@"and comes back from it", view.text, @"hello world");
+    view.selectedRange = NSMakeRange(0, 5);
+    [view deleteBackward];
+    drag(71, USDPhaseUndo, 0, USDSnapNone);
+    check(@"a deleted selection comes back", view.text, @"hello world");
+    put(view, @"happy days", 10);
+    view.text = @"";
+    [view insertText:@"h"];
+    check(@"a sent message is not a delete", inDrawer(72, @"appy days"), @"0");
+    put(view, @"typo", 4);
+    [view deleteBackward];
+    [view insertText:@"e"];
+    check(@"one wrong letter stays out", inDrawer(73, @"o"), @"0");
+    OddView *odd = [[OddView alloc] initWithFrame:CGRectMake(20, 380, 340, 60)];
+    [root addSubview:odd];
+    [odd becomeFirstResponder];
+    put(odd, @"see you friday", 14);
+    drag(74, USDPhaseCommit, 6, USDSnapNone);
+    check(@"slides work in odd fields", odd.text, @"see you ");
+    check(@"and go in the drawer", inDrawer(75, @"friday"), @"1");
+    check(@"and come back", odd.text, @"see you friday");
+    [odd removeFromSuperview];
+    UITextField *plain = [[UITextField alloc] initWithFrame:CGRectMake(20, 380, 340, 40)];
+    [root addSubview:plain];
+    plain.text = @"one two";
+    [plain becomeFirstResponder];
+    for (int i = 0; i < 3; i++) [plain deleteBackward];
+    check(@"single-line fields too", inDrawer(76, @"two"), @"1");
+    plain.text = @"";
+    plain.secureTextEntry = YES;
+    plain.text = @"secret";
+    for (int i = 0; i < 4; i++) [plain deleteBackward];
+    plain.secureTextEntry = NO;
+    check(@"passwords stay out", [inDrawer(77, @"cret") stringByAppendingString:inDrawer(78, @"secret")], @"00");
+    [plain removeFromSuperview];
+    [view becomeFirstResponder];
+    drag(79, USDPhaseMove, 0, USDSnapNone);
+    drag(79, USDPhaseCancel, 0, USDSnapNone);
 
     int stat = 0;
     uint64_t counted = 0;

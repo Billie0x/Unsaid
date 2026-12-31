@@ -38,5 +38,6 @@ On each device, in Notes, Messages, Safari and one App Store app:
 20. Swipe up and lift quickly. The newest text returns and no drawer opens.
 21. Leave the app with the drawer open. It is gone, also in the app switcher, and its list is empty.
 22. Remove text five times within a few seconds. x2 to x5 appear, and the effects grow.
-23. Try each ruler theme in light and dark mode. The keys do not show through in a confusing way.
+23. Try each of the twelve rulers in light and dark mode. No corner of a key shows around the ruler, also not on the row above.
 24. Try each sound pack. The animation's own sound can still be heard.
+25. Tap the dice in Settings a few times. It rolls, and a different animation plays each time. Then remove text in Notes twice: two different animations.

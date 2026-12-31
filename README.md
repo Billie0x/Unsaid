@@ -23,12 +23,12 @@
   <img src="docs/animations.svg" alt="Dust, Vacuum, Shatter, Burn, Confetti, Black Hole, Glitch, Melt, Ink and Pixelate" width="100%">
 </p>
 
-Each animation has its own sound. Pick one in Settings, or choose **Surprise** for a different one each time.
+Each animation has its own sound. Pick one in Settings, or roll the 🎲 for a different one each time.
 
-## Four rulers
+## Twelve rulers
 
 <p align="center">
-  <img src="docs/themes.svg" alt="The ruler themes: Classic, Glass, Neon and Minimal" width="100%">
+  <img src="docs/themes.svg" alt="The rulers: Classic, Glass, Neon, Minimal, Wave, Dots, Rainbow, Candy, Tape, Wood, Katana and Pixel" width="100%">
 </p>
 
 In five colors, or any color you pick.
@@ -52,7 +52,7 @@ In five colors, or any color you pick.
 <p align="center">
   <img src="docs/settings-light.png" width="260" alt="Unsaid's settings page with its live demo">
   &nbsp;
-  <img src="docs/settings-dark.png" width="260" alt="Speed, animations and gestures in dark mode">
+  <img src="docs/settings-dark.png" width="260" alt="Speed, animations with the dice, and sounds in dark mode">
   &nbsp;
   <img src="docs/drawer.png" width="260" alt="The Trash Drawer above the keyboard">
 </p>

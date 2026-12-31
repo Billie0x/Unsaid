@@ -215,8 +215,6 @@ static UIFont *rounded(CGFloat size, UIFontWeight weight) {
     if (!UIAccessibilityIsReduceMotionEnabled()) {
         CGAffineTransform tilt = CGAffineTransformMakeRotation(-0.1);
         sign.transform = CGAffineTransformScale(tilt, 3, 3);
-        sign.alpha = 0;
-        [UIView animateWithDuration:0.12 animations:^{ sign.alpha = 1; }];
         [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.5 initialSpringVelocity:0 options:0
                          animations:^{ sign.transform = tilt; } completion:nil];
         // The boss topples over.
@@ -225,8 +223,16 @@ static UIFont *rounded(CGFloat size, UIFontWeight weight) {
             self->_face.alpha = 0.5;
         } completion:nil];
     }
-    [UIView animateWithDuration:0.35 delay:1.5 options:0 animations:^{ sign.alpha = 0; }
-                     completion:^(BOOL done) { [sign removeFromSuperview]; }];
+    // One animation for the whole fade: two on the same property would get in each other's way.
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ [sign removeFromSuperview]; }];
+    CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    fade.values = @[@0, @1, @1, @0];
+    fade.keyTimes = @[@0, @0.06, @0.8, @1];
+    fade.duration = 1.9;
+    sign.layer.opacity = 0; // how it ends
+    [sign.layer addAnimation:fade forKey:@"fade"];
+    [CATransaction commit];
     [self leave:1.7];
 }
 

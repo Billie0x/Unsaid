@@ -32,7 +32,7 @@ xcrun simctl launch --console-pty "$PHONE" $ID test > "$OUT/tests.txt" 2>&1 & te
 wait $test || true
 cat "$OUT/tests.txt"
 grep -q "RESULT all passed" "$OUT/tests.txt" || status=1
-for look in top middle bottom light purple custom picker reset dust vacuum shatter burn confetti blackhole glitch melt ink pixelate combo drawer glass neon minimal; do
+for look in top middle bottom light purple custom picker reset dust vacuum shatter burn confetti blackhole glitch melt ink pixelate combo drawer katana dice sounds rulers rulerslight; do
     xcrun simctl launch --terminate-running-process --stdout="$OUT/$look.log" "$PHONE" $ID $look
     sleep 6
     xcrun simctl io "$PHONE" screenshot "$OUT/$look.png"

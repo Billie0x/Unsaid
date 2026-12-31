@@ -41,6 +41,54 @@ static int tap(UIView *view, NSString *label) {
     for (UIView *child in [view.subviews copy]) hits += tap(child, label);
     return hits;
 }
+// Every ruler over a row of fake keys, placed the way the keyboard does it.
+static UIView *rulersOverKeys(CGFloat width, CGFloat corner, UIColor *keyColor) {
+    UIView *board = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 56 * USDThemeCount + 14)];
+    for (NSInteger i = 0; i < USDThemeCount; i++) {
+        CGFloat y = 14 + i * 56;
+        CGRect backspace = CGRectMake(width - 3 - 42, y, 42, 42);
+        NSMutableArray *keys = [@[[NSValue valueWithCGRect:CGRectMake(3, y, 42, 42)], [NSValue valueWithCGRect:backspace]] mutableCopy];
+        CGFloat step = (width - 110) / 7;
+        for (NSInteger k = 0; k < 7; k++) [keys addObject:[NSValue valueWithCGRect:CGRectMake(58 + k * step, y, step - 6, 42)]];
+        for (NSValue *key in keys) {
+            UIView *v = [[UIView alloc] initWithFrame:key.CGRectValue];
+            v.backgroundColor = keyColor;
+            v.layer.cornerRadius = corner;
+            [board addSubview:v];
+        }
+        USDPrefs prefs = USDDefaultPrefs();
+        prefs.theme = (USDTheme)i;
+        CGRect grown = CGRectInset(backspace, -USDKeyOverlap, -USDKeyOverlap);
+        USDRulerView *ruler = [[USDRulerView alloc] initWithFrame:USDRulerFrame(grown, width) thumbSize:grown.size prefs:prefs];
+        ruler.thumbX = width * 0.55;
+        [ruler showCount:16];
+        [board addSubview:ruler];
+    }
+    return board;
+}
+
+// Bright green keys must not show anywhere around a ruler.
+static NSUInteger greenPixels(UIView *root, CGFloat corner) {
+    UIView *board = rulersOverKeys(root.bounds.size.width, corner, UIColor.greenColor);
+    board.backgroundColor = UIColor.blackColor;
+    [root addSubview:board];
+    UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:board.bounds.size] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [board drawViewHierarchyInRect:board.bounds afterScreenUpdates:YES];
+    }];
+    [board removeFromSuperview];
+    size_t w = CGImageGetWidth(image.CGImage), h = CGImageGetHeight(image.CGImage);
+    NSMutableData *data = [NSMutableData dataWithLength:w * h * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(data.mutableBytes, w, h, 8, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), image.CGImage);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    const uint8_t *p = data.bytes;
+    NSUInteger green = 0;
+    for (size_t i = 0; i < w * h; i++, p += 4) green += p[1] > 170 && p[0] < 70 && p[2] < 70;
+    return green;
+}
+
 static void runTests(UIView *root) {
     UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 100, 340, 200)];
     UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 320, 340, 40)];
@@ -154,13 +202,15 @@ static void runTests(UIView *root) {
     prefs = USDDefaultPrefs();
     prefs.effect = USDEffectPixelate;
     prefs.pack = USDPackSamurai;
-    prefs.theme = USDThemeMinimal;
+    prefs.theme = USDThemePixel;
     prefs.custom = 0xFFFFFF;
     prefs.combo = NO;
     back = USDUnpackPrefs(USDPackPrefs(prefs));
-    check(@"pack, theme and combo survive the trip", [NSString stringWithFormat:@"%d %d %d %d %d %06x", back.effect, back.pack, back.theme, back.combo, back.drawer, back.custom], @"10 3 3 0 1 ffffff");
+    check(@"pack, theme and combo survive the trip", [NSString stringWithFormat:@"%d %d %d %d %d %06x", back.effect, back.pack, back.theme, back.combo, back.drawer, back.custom], @"10 3 11 0 1 ffffff");
     check(@"combo counts up and runs out", [NSString stringWithFormat:@"%lu %lu %lu %lu", (unsigned long)USDComboAfter(0, 900), (unsigned long)USDComboAfter(1, 1),
         (unsigned long)USDComboAfter(4, 3), (unsigned long)USDComboAfter(7, 4)], @"1 2 5 1");
+    check(@"no key shows around a ruler, older keys", @(greenPixels(root, 5)).stringValue, @"0");
+    check(@"no key shows around a ruler, iOS 26 keys", @(greenPixels(root, 8.5)).stringValue, @"0");
     BOOL repeated = NO, unpicked = NO;
     USDEffect before = USDEffectSurprise;
     for (int i = 0; i < 200; i++) {
@@ -219,8 +269,8 @@ static UIViewController *settingsPage(NSString *look) {
     BOOL custom = [look isEqualToString:@"custom"] || [look isEqualToString:@"picker"];
     save(@"color", custom ? @(USD_COLOR_CUSTOM) : [look isEqualToString:@"purple"] ? @2 : nil);
     save(@"customColor", custom ? @0xFFD60A : nil);
-    NSUInteger theme = [@[@"classic", @"glass", @"neon", @"minimal"] indexOfObject:look];
-    save(@"theme", theme == NSNotFound ? nil : @(theme));
+    save(@"theme", [look isEqualToString:@"katana"] ? @(USDThemeKatana) : nil);
+    save(@"effect", [look isEqualToString:@"dice"] ? @(USDEffectSurprise) : nil);
     save(@"style", [look isEqualToString:@"purple"] ? @1 : nil);
     save(@"totalLetters", @12408);
     save(@"totalWords", @2316);
@@ -280,21 +330,29 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
     self.window.backgroundColor = UIColor.systemBackgroundColor;
     BOOL test = [look isEqualToString:@"test"];
     NSUInteger effect = [@[@"dust", @"vacuum", @"shatter", @"burn", @"confetti", @"blackhole", @"glitch", @"melt", @"ink", @"pixelate"] indexOfObject:look];
-    BOOL dust = effect != NSNotFound, drawer = [look isEqualToString:@"drawer"], combo = [look isEqualToString:@"combo"];
+    BOOL dust = effect != NSNotFound, drawer = [look isEqualToString:@"drawer"], combo = [look isEqualToString:@"combo"], rulers = [look hasPrefix:@"rulers"];
     if (dust && effect >= USDEffectSurprise) effect++; // Surprise has no look of its own
-    UIViewController *page = test || dust || drawer || combo ? [UIViewController new] : settingsPage(look);
+    UIViewController *page = test || dust || drawer || combo || rulers ? [UIViewController new] : settingsPage(look);
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:page];
-    self.window.overrideUserInterfaceStyle = [look isEqualToString:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    self.window.overrideUserInterfaceStyle = [look hasSuffix:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     [self.window makeKeyAndVisible];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (test) { runTests(page.view); return; }
         if (dust) { showEffect(page.view, effect); return; }
         if (drawer || combo) { showDrawer(page.view, combo); return; }
+        if (rulers) {
+            UIView *board = rulersOverKeys(page.view.bounds.size.width, 5, UIColor.systemGray2Color);
+            board.center = CGPointMake(board.center.x, page.view.bounds.size.height / 2 + 20);
+            [page.view addSubview:board];
+            return;
+        }
         UITableView *table = part(page, @"table");
         if ([look isEqualToString:@"bottom"]) {
             [table setContentOffset:CGPointMake(0, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.size.height) animated:NO];
         } else if ([look isEqualToString:@"middle"]) {
-            [table setContentOffset:CGPointMake(0, 690) animated:NO];
+            [table setContentOffset:CGPointMake(0, 720) animated:NO];
+        } else if ([look isEqualToString:@"sounds"] || [look isEqualToString:@"dice"]) {
+            [table setContentOffset:CGPointMake(0, 1010) animated:NO];
         } else if ([look isEqualToString:@"picker"]) {
             tap(table, @"Custom color");
         } else if ([look isEqualToString:@"reset"]) {

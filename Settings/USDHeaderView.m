@@ -114,9 +114,10 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
         [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark]];
     CGFloat h, s, b, a;
     [accent getHue:&h saturation:&s brightness:&b alpha:&a];
-    _background.colors = @[(id)[UIColor colorWithHue:h saturation:0.85 brightness:0.62 alpha:1].CGColor,
-                           (id)[UIColor colorWithHue:h saturation:0.85 brightness:0.26 alpha:1].CGColor,
-                           (id)[UIColor colorWithHue:h saturation:0.6 brightness:0.09 alpha:1].CGColor];
+    CGFloat vivid = MIN(1, s * 2); // a gray pick gives a gray card
+    _background.colors = @[(id)[UIColor colorWithHue:h saturation:0.85 * vivid brightness:0.62 alpha:1].CGColor,
+                           (id)[UIColor colorWithHue:h saturation:0.85 * vivid brightness:0.26 alpha:1].CGColor,
+                           (id)[UIColor colorWithHue:h saturation:0.6 * vivid brightness:0.09 alpha:1].CGColor];
     if (_dragging || _refilling) return;
     [self makeRuler];
     [self showMarked:0];
@@ -137,7 +138,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
 }
 
 // The marked end of the sentence, in window coordinates. The label may have shrunk to fit.
-- (void)crumbleMarked {
+- (void)crumbleMarked:(USDEffect)effect {
     if (!_prefs.crumble || !_marked) return;
     NSDictionary *font = @{NSFontAttributeName: [UIFont systemFontOfSize:17]};
     CGSize all = [kSentence sizeWithAttributes:font];
@@ -145,7 +146,7 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     CGFloat scale = MIN(1, _text.bounds.size.width / all.width), height = all.height * scale;
     CGRect rect = CGRectMake(kept * scale, (_text.bounds.size.height - height) / 2, (all.width - kept) * scale, height);
     CGPoint target = [_ruler convertPoint:CGPointMake(_ruler.bounds.size.width - kKeyWidth / 2, kRulerHeight / 2) toView:nil];
-    USDPlayRemoval(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], _prefs.effect, USDAccentColor(_prefs), target);
+    USDPlayRemoval(self.window, @[[NSValue valueWithCGRect:[_text convertRect:rect toView:nil]]], effect, USDAccentColor(_prefs), target);
 }
 
 - (void)dragged:(UIPanGestureRecognizer *)pan {
@@ -163,8 +164,11 @@ static UILabel *makeLabel(NSString *text, UIFont *font, UIColor *color) {
     _dragging = NO;
     NSUInteger kept = kSentence.length - (pan.state == UIGestureRecognizerStateEnded ? _marked : 0);
     BOOL removed = kept < kSentence.length;
-    if (removed) [self crumbleMarked];
-    if (removed && _prefs.sounds) USDPlay(USDSoundRemove);
+    if (removed) {
+        USDEffect effect = USDPickEffect(_prefs.effect);
+        USDPlayRemoved(_prefs, effect);
+        [self crumbleMarked:effect];
+    }
     if (removed && _prefs.haptics) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     _text.attributedText = USDMarked([kSentence substringToIndex:kept], NSMakeRange(0, 0), _prefs, [UIFont systemFontOfSize:17], UIColor.whiteColor);
     [_ruler showCount:0];

@@ -150,11 +150,11 @@
 }
 
 // The symbol goes the way removed text will, then comes back.
-- (void)play {
+- (void)play:(USDEffect)effect {
     UIWindow *window = self.window;
     CGRect area = [self convertRect:CGRectInset(_symbol.frame, MAX(0, _symbol.frame.size.width / 2 - 24), 0) toView:nil];
     CGPoint target = CGPointMake(CGRectGetMaxX(window.bounds) - 26, CGRectGetMaxY(window.bounds) - 40);
-    USDPlayRemoval(window, @[[NSValue valueWithCGRect:area]], _effect, USDAccent(), target);
+    USDPlayRemoval(window, @[[NSValue valueWithCGRect:area]], effect, USDAccent(), target);
     _symbol.alpha = 0;
     _symbol.transform = CGAffineTransformMakeScale(0.4, 0.4);
     [UIView animateWithDuration:0.45 delay:0.6 usingSpringWithDamping:0.6 initialSpringVelocity:0 options:UIViewAnimationOptionAllowUserInteraction animations:^{
@@ -204,8 +204,9 @@
 - (void)tapped:(USDEffectTile *)tile {
     if (USDStoredPrefs().haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
     USDSave(@"effect", @(tile.effect));
-    if (USDStoredPrefs().sounds) USDPlay(USDSoundRemove);
-    [tile play];
+    USDEffect effect = USDPickEffect(tile.effect);
+    USDPlayRemoved(USDStoredPrefs(), effect);
+    [tile play:effect];
 }
 
 - (void)refresh {
@@ -293,11 +294,14 @@
 @end
 
 #pragma mark - Color
-@interface USDColorCell : PSTableCell
+// Five ready-made colors, then a rainbow dot that opens the iOS color picker.
+@interface USDColorCell : PSTableCell <UIColorPickerViewControllerDelegate>
 @end
 
 @implementation USDColorCell {
     NSArray<UIButton *> *_dots;
+    UIButton *_wheel;
+    UIView *_picked;
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
@@ -320,6 +324,29 @@
         [self.contentView addSubview:dot];
         [dots addObject:dot];
     }
+    _wheel = [UIButton buttonWithType:UIButtonTypeCustom];
+    _wheel.tag = USD_COLOR_CUSTOM;
+    _wheel.layer.cornerRadius = 18;
+    _wheel.clipsToBounds = YES;
+    _wheel.accessibilityLabel = @"Custom color";
+    CAGradientLayer *rainbow = [CAGradientLayer layer];
+    rainbow.type = kCAGradientLayerConic;
+    rainbow.startPoint = CGPointMake(0.5, 0.5);
+    rainbow.endPoint = CGPointMake(0.5, 0);
+    rainbow.frame = CGRectMake(0, 0, 36, 36);
+    NSMutableArray *hues = [NSMutableArray new];
+    for (NSInteger i = 0; i <= 12; i++) [hues addObject:(id)[UIColor colorWithHue:i / 12.0 saturation:0.85 brightness:1 alpha:1].CGColor];
+    rainbow.colors = hues;
+    [_wheel.layer addSublayer:rainbow];
+    _picked = [[UIView alloc] initWithFrame:CGRectMake(5, 5, 26, 26)];
+    _picked.layer.cornerRadius = 13;
+    _picked.userInteractionEnabled = NO;
+    [_wheel addSubview:_picked];
+    [_wheel setImage:[UIImage systemImageNamed:@"plus" withConfiguration:config] forState:UIControlStateNormal];
+    [_wheel setImage:[UIImage systemImageNamed:@"checkmark" withConfiguration:config] forState:UIControlStateSelected];
+    [_wheel addTarget:self action:@selector(pickColor) forControlEvents:UIControlEventTouchUpInside];
+    [self.contentView addSubview:_wheel];
+    [dots addObject:_wheel];
     _dots = dots;
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh) name:USDSettingsChanged object:nil];
     [self refresh];
@@ -337,13 +364,45 @@
     }];
 }
 
+- (void)pickColor {
+    if (USDStoredPrefs().haptics) [[UISelectionFeedbackGenerator new] selectionChanged];
+    if (USDReadInt(CFSTR("customColor"), -1) >= 0) USDSave(@"color", @(USD_COLOR_CUSTOM)); // back to the last pick
+    UIResponder *owner = self;
+    while (owner && ![owner isKindOfClass:UIViewController.class]) owner = owner.nextResponder;
+    UIColorPickerViewController *picker = [UIColorPickerViewController new];
+    picker.title = @"Color";
+    picker.supportsAlpha = NO;
+    picker.selectedColor = [USDAccent() resolvedColorWithTraitCollection:self.traitCollection];
+    picker.delegate = self;
+    [(UIViewController *)owner presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)colorPickerViewController:(UIColorPickerViewController *)picker didSelectColor:(UIColor *)color continuously:(BOOL)continuously {
+    if (continuously) return; // wait until the finger rests
+    CGFloat c[3] = {0}, alpha;
+    [color getRed:&c[0] green:&c[1] blue:&c[2] alpha:&alpha];
+    NSInteger rgb = 0;
+    for (int i = 0; i < 3; i++) rgb = rgb << 8 | lround(MIN(1, MAX(0, c[i])) * 255);
+    USDSave(@"customColor", @(rgb));
+    USDSave(@"color", @(USD_COLOR_CUSTOM));
+}
+
 - (void)tapped:(UIButton *)dot {
     [[UISelectionFeedbackGenerator new] selectionChanged];
     USDSave(@"color", @(dot.tag));
 }
 
 - (void)refresh {
-    uint8_t color = USDStoredPrefs().color;
+    USDPrefs prefs = USDStoredPrefs();
+    uint8_t color = prefs.color;
+    // Once a color was picked, the dot shows it inside the rainbow ring.
+    BOOL known = USDReadInt(CFSTR("customColor"), -1) >= 0;
+    prefs.color = USD_COLOR_CUSTOM;
+    UIColor *own = USDAccentColor(prefs);
+    _picked.hidden = !known;
+    _picked.backgroundColor = own;
+    _wheel.tintColor = known ? (color == USD_COLOR_CUSTOM ? USDColorOn(own) : UIColor.clearColor) : UIColor.whiteColor;
+    [_wheel bringSubviewToFront:_wheel.imageView];
     for (UIButton *dot in _dots) {
         dot.selected = dot.tag == color;
         dot.transform = dot.selected ? CGAffineTransformMakeScale(1.12, 1.12) : CGAffineTransformIdentity;

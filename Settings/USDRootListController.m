@@ -92,18 +92,29 @@ static UIImage *iconTile(NSString *symbol, UIColor *color) {
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
     NSString *key = [specifier propertyForKey:@"key"];
     if (key) USDSave(key, value);
-    if ([key isEqualToString:@"sounds"] && [value boolValue]) USDPlay(USDSoundRemove); // hear it straight away
+    USDPrefs prefs = USDStoredPrefs();
+    if ([key isEqualToString:@"sounds"]) USDPlayRemoved(prefs, USDPickEffect(prefs.effect)); // hear it straight away
 }
 
-- (void)resetSettings {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Reset Settings?"
-        message:@"Every setting goes back to how it was at first. Your counter stays." preferredStyle:UIAlertControllerStyleAlert];
+- (void)ask:(NSString *)title message:(NSString *)message thenClear:(NSArray<NSString *> *)keys {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
-        for (NSString *key in @[@"enabled", @"style", @"color", @"sensitivity", @"wordSnap", @"undo", @"haptics", @"sentences", @"crumble", @"effect", @"sounds"]) USDSave(key, nil);
+        for (NSString *key in keys) USDSave(key, nil);
         [self reloadSpecifiers];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)resetSettings {
+    [self ask:@"Reset Settings?" message:@"Every setting goes back to how it was at first. Your stats stay."
+        thenClear:@[@"enabled", @"style", @"color", @"customColor", @"sensitivity", @"wordSnap", @"undo", @"haptics",
+                    @"sentences", @"crumble", @"effect", @"sounds"]];
+}
+
+- (void)resetStats {
+    [self ask:@"Reset Stats?" message:@"Letters, words and swipes go back to zero. This cannot be undone."
+        thenClear:@[@"totalLetters", @"totalWords", @"totalSwipes"]];
 }
 
 @end

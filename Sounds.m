@@ -31,7 +31,7 @@ static double chance(int step, double salt) {
     return x - floor(x);
 }
 
-// Ids 0-12 are USDSound. From 13 on come tick, restore and remove of each sound pack.
+// Ids 0-12 are USDSound. From 13 on come tick, restore and remove of each sound pack, then the K.O.
 static double *renderOne(int sound, uint32_t *count) {
     static const double length[] = {
         0.03, 0.2, 0.24,                 // tick, restore, remove
@@ -40,10 +40,11 @@ static double *renderOne(int sound, uint32_t *count) {
         0.07, 0.27, 0.3,                 // keyboard
         0.04, 0.4, 0.42,                 // retro
         0.07, 0.9, 0.95,                 // samurai
+        1.3,                             // K.O.
     };
     static const double loudness[] = {
         0.6, 0.7, 0.85, 0.4, 0.85, 0.85, 0.85, 0.85, 0.6, 0.42, 0.75, 0.8, 0.38,
-        0.6, 0.75, 0.9, 0.3, 0.5, 0.55, 0.5, 0.75, 0.85,
+        0.6, 0.75, 0.9, 0.3, 0.5, 0.55, 0.5, 0.75, 0.85, 0.85,
     };
     const double seconds = length[sound];
     uint32_t frames = (uint32_t)(seconds * kRate), noise = 22222;
@@ -191,6 +192,16 @@ static double *renderOne(int sound, uint32_t *count) {
                 }
                 break;
             }
+            case 22: { // K.O.: one heavy blow, then the bell three times
+                const double hz[] = {1320, 2110, 3170, 4480};
+                phase += 2 * M_PI * (55 + 130 * exp(-t * 30)) / kRate;
+                v = sin(phase) * exp(-t * 11) * 1.2 + hiss * exp(-t * 90) * 0.8;
+                for (int n = 0; n < 3; n++) {
+                    double p = t - 0.24 - n * 0.17;
+                    for (int k = 0; k < 4 && p > 0; k++) v += tone(hz[k], p) * exp(-p * (4 + 3 * k)) * 0.4 / (1 + k * 0.6);
+                }
+                break;
+            }
         }
         v *= fmin(1, i / 40.0) * fmin(1, (frames - i) / 800.0); // no clicks at the ends
         out[i] = v;
@@ -206,6 +217,7 @@ static double *renderOne(int sound, uint32_t *count) {
 // Fills a new buffer with samples between -1 and 1. The caller frees it.
 // A pack brings its own tick, restore and hit; an animation keeps its sound under the hit.
 static double *renderSound(int sound, int pack, uint32_t *count) {
+    if (sound == 13) return renderOne(22, count);
     if (pack == 0) return renderOne(sound, count);
     int first = 13 + (pack - 1) * 3;
     if (sound < 3) return renderOne(first + sound, count);

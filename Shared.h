@@ -73,7 +73,24 @@ typedef NS_ENUM(uint8_t, USDTheme) {
     USDThemeWood = 9,
     USDThemeKatana = 10,
     USDThemePixel = 11,
-    USDThemeCount = 12,
+    USDThemeGalaxy = 12,
+    USDThemeLava = 13,
+    USDThemeIce = 14,
+    USDThemePiano = 15,
+    USDThemeCircuit = 16,
+    USDThemeBamboo = 17,
+    USDThemeSunset = 18,
+    USDThemeFilm = 19,
+    USDThemeCount = 20,
+};
+
+// Who runs along the ruler.
+typedef NS_ENUM(uint8_t, USDPet) {
+    USDPetNone = 0,
+    USDPetCat = 1,
+    USDPetGhost = 2,
+    USDPetSamurai = 3,
+    USDPetCount = 4,
 };
 
 typedef struct {
@@ -129,24 +146,27 @@ typedef struct {
     BOOL combo, drawer;
     USDPack pack;
     USDTheme theme;
+    USDPet pet;
+    BOOL boss;
 } USDPrefs;
 
 #define USD_COLOR_CUSTOM 5
-#define USD_PREFS_MAGIC 0xB8ULL // changes whenever the layout below does
+#define USD_PREFS_MAGIC 0xB9ULL // changes whenever the layout below does
 
 static inline USDPrefs USDDefaultPrefs(void) {
     return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7, 0x00C7BE,
-                      YES, YES, USDPackNatural, USDThemeClassic};
+                      YES, YES, USDPackNatural, USDThemeClassic, USDPetNone, NO};
 }
 
 // Bits: 0-7 switches, 8-9 style, 10-12 color, 13-16 sensitivity, 17-20 effect, 21-22 pack, 23 drawer,
-// 24-47 custom color, 48-51 theme.
+// 24-47 custom color, 48-52 theme, 53-54 pet, 55 boss. That is all of them.
 static inline uint64_t USDPackPrefs(USDPrefs p) {
     return (USD_PREFS_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
            (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) |
            ((uint64_t)(p.style & 3) << 8) | ((uint64_t)(p.color & 7) << 10) | ((uint64_t)(p.sensitivity & 15) << 13) |
            ((uint64_t)(p.effect & 15) << 17) | ((uint64_t)(p.custom & 0xFFFFFF) << 24) |
-           (p.combo ? 128 : 0) | ((uint64_t)(p.pack & 3) << 21) | ((uint64_t)(p.drawer ? 1 : 0) << 23) | ((uint64_t)(p.theme & 15) << 48);
+           (p.combo ? 128 : 0) | ((uint64_t)(p.pack & 3) << 21) | ((uint64_t)(p.drawer ? 1 : 0) << 23) | ((uint64_t)(p.theme & 31) << 48) |
+           ((uint64_t)(p.pet & 3) << 53) | ((uint64_t)(p.boss ? 1 : 0) << 55);
 }
 
 static inline USDPrefs USDUnpackPrefs(uint64_t v) {
@@ -166,7 +186,9 @@ static inline USDPrefs USDUnpackPrefs(uint64_t v) {
     p.combo = (v & 128) != 0;
     p.pack = (USDPack)((v >> 21) & 3);
     p.drawer = ((v >> 23) & 1) != 0;
-    p.theme = (USDTheme)MIN((int)USDThemeCount - 1, (int)((v >> 48) & 15));
+    p.theme = (USDTheme)MIN((int)USDThemeCount - 1, (int)((v >> 48) & 31));
+    p.pet = (USDPet)((v >> 53) & 3);
+    p.boss = ((v >> 55) & 1) != 0;
     p.custom = (v >> 24) & 0xFFFFFF;
     return p;
 }
@@ -194,6 +216,8 @@ static inline USDPrefs USDStoredPrefs(void) {
     p.drawer = USDReadInt(CFSTR("drawer"), d.drawer) != 0;
     p.pack = (USDPack)MIN(USDPackCount - 1, MAX(0, USDReadInt(CFSTR("pack"), d.pack)));
     p.theme = (USDTheme)MIN(USDThemeCount - 1, MAX(0, USDReadInt(CFSTR("theme"), d.theme)));
+    p.pet = (USDPet)MIN(USDPetCount - 1, MAX(0, USDReadInt(CFSTR("pet"), d.pet)));
+    p.boss = USDReadInt(CFSTR("boss"), d.boss) != 0;
     p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
     return p;
 }

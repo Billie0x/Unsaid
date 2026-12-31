@@ -1,4 +1,5 @@
 #import "RulerView.h"
+#import "Pet.h"
 
 static CGFloat lightness(CGFloat r, CGFloat g, CGFloat b) {
     return 0.299 * r + 0.587 * g + 0.114 * b;
@@ -71,6 +72,7 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
     CALayer *_fillArt; // moves against the fill, so both sets of ticks stay aligned
     UIImageView *_icon;
     UILabel *_label;
+    USDPetView *_pet;
     NSUInteger _shown;
 }
 
@@ -153,6 +155,52 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
             edgeWidth = 2;
             plainLabel = YES;
             break;
+        case USDThemeGalaxy:
+            shades = @[hex(0x120A2E, 1), hex(0x3B1A6B, 1), hex(0x0B1740, 1)];
+            tick = hex(0xFFFFFF, 0.8);
+            fill = [color colorWithAlphaComponent:0.4];
+            fillTick = UIColor.whiteColor;
+            break;
+        case USDThemeLava:
+            shades = @[hex(0x1E0C08, 1), hex(0x3D120A, 1)];
+            tick = hex(0xFF6A1F, 0.7);
+            fill = UIColor.clearColor;
+            fillTick = hex(0xFFF1B8, 0.85);
+            break;
+        case USDThemeIce:
+            shades = @[hex(0xF1FBFF, 1), hex(0x9AD5F2, 1)];
+            tick = hex(0x4FA6D6, 0.65);
+            fill = [color colorWithAlphaComponent:0.42];
+            fillTick = hex(0xFFFFFF, 0.9);
+            break;
+        case USDThemePiano:
+            base = hex(0xF8F7F2, 1);
+            tick = hex(0x17171B, 1);
+            fill = [color colorWithAlphaComponent:0.45];
+            fillTick = hex(0x17171B, 0.9);
+            break;
+        case USDThemeCircuit:
+            shades = @[hex(0x0A3B2A, 1), hex(0x05261B, 1)];
+            tick = hex(0x3BE08F, 0.6);
+            fill = [color colorWithAlphaComponent:0.4];
+            fillTick = hex(0xFFFFFF, 0.85);
+            break;
+        case USDThemeBamboo:
+            shades = @[hex(0xC6DD7E, 1), hex(0x9CBF52, 1), hex(0x7A9E3A, 1)];
+            tick = fillTick = hex(0x3F5E17, 0.75);
+            fill = [color colorWithAlphaComponent:0.45];
+            break;
+        case USDThemeSunset:
+            shades = @[hex(0xFFB259, 1), hex(0xF4517F, 1), hex(0x6A2C91, 1)];
+            tick = hex(0x3A1258, 0.5);
+            fill = [color colorWithAlphaComponent:0.5];
+            fillTick = hex(0xFFFFFF, 0.85);
+            break;
+        case USDThemeFilm:
+            base = hex(0x17171B, 1);
+            tick = fillTick = hex(0xF4F1E8, 0.9);
+            fill = [color colorWithAlphaComponent:0.5];
+            break;
         default:
             plainLabel = YES;
             break;
@@ -195,6 +243,7 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
         for (NSInteger i = 0; i <= 8; i++) [hues addObject:[UIColor colorWithHue:i / 9.0 saturation:0.75 brightness:0.95 alpha:1]];
         [_fillArt addSublayer:gradient(all, hues, YES)];
     }
+    if (_theme == USDThemeLava) [_fillArt addSublayer:gradient(all, @[hex(0xFFC93A, 1), hex(0xFF7A1A, 1), hex(0xD9260C, 1)], NO)];
     [_fillArt addSublayer:[self ticksWithColor:fillTick filled:YES]];
 
     _label = [UILabel new];
@@ -226,6 +275,10 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
     [_thumb addSubview:_icon];
     [self colorThumb:color];
     [self updateIcon];
+    if (prefs.pet != USDPetNone && !UIAccessibilityIsReduceMotionEnabled()) {
+        _pet = [[USDPetView alloc] initWithPet:prefs.pet accent:color];
+        [self addSubview:_pet];
+    }
     return self;
 }
 
@@ -245,7 +298,9 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
         return;
     }
     _thumb.backgroundColor = color;
-    if (_theme == USDThemeGlass || _theme == USDThemeRainbow || _theme == USDThemeCandy || _theme == USDThemePixel) {
+    BOOL colorful = _theme == USDThemeRainbow || _theme == USDThemeCandy || _theme == USDThemePixel || _theme == USDThemeGalaxy ||
+                    _theme == USDThemeLava || _theme == USDThemeCircuit || _theme == USDThemeSunset || _theme == USDThemeFilm;
+    if (_theme == USDThemeGlass || colorful) {
         _thumb.layer.borderWidth = _theme == USDThemeGlass ? 1 : 2;
         _thumb.layer.borderColor = [UIColor colorWithWhite:1 alpha:_theme == USDThemeGlass ? 0.55 : 0.95].CGColor;
     }
@@ -292,6 +347,79 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
         [path moveToPoint:CGPointMake(0, y)];
         for (CGFloat x = 0; x < width; x += 26, i++)
             [path addCurveToPoint:CGPointMake(x + 26, y) controlPoint1:CGPointMake(x + 9, y - (i % 3 ? 7 : 11)) controlPoint2:CGPointMake(x + 17, y + 7)];
+    } else if (_theme == USDThemeGalaxy) { // four-pointed stars with dust between them
+        solid = YES;
+        for (CGFloat x = width - 16; x > 8; x -= 9, i++) {
+            CGFloat y = mid + sin(i * 2.4) * (mid - 8), size = i % 4 == 0 ? 5 : i % 2 ? 1 : 1.6;
+            if (i % 4) {
+                [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x - size, y - size, 2 * size, 2 * size)]];
+                continue;
+            }
+            [path moveToPoint:CGPointMake(x, y - size)];
+            [path addQuadCurveToPoint:CGPointMake(x + size, y) controlPoint:CGPointMake(x, y)];
+            [path addQuadCurveToPoint:CGPointMake(x, y + size) controlPoint:CGPointMake(x, y)];
+            [path addQuadCurveToPoint:CGPointMake(x - size, y) controlPoint:CGPointMake(x, y)];
+            [path addQuadCurveToPoint:CGPointMake(x, y - size) controlPoint:CGPointMake(x, y)];
+        }
+    } else if (_theme == USDThemeLava) { // cracks in the rock
+        line = 1.5;
+        for (CGFloat x = width - 6; x > -10; x -= 26, i++) {
+            CGFloat lean = i % 2 ? 7 : -6;
+            [path moveToPoint:CGPointMake(x, 0)];
+            [path addLineToPoint:CGPointMake(x + lean, height * 0.3)];
+            [path addLineToPoint:CGPointMake(x - lean * 0.6, height * 0.62)];
+            [path addLineToPoint:CGPointMake(x + lean * 0.7, height)];
+            [path moveToPoint:CGPointMake(x + lean, height * 0.3)];
+            [path addLineToPoint:CGPointMake(x + lean + 11, height * (i % 2 ? 0.45 : 0.2))];
+        }
+    } else if (_theme == USDThemeIce) { // icicles
+        solid = YES;
+        for (CGFloat x = width - 10; x > 4; x -= 11, i++) {
+            CGFloat length = height * (i % 5 == 0 ? 0.62 : i % 2 ? 0.26 : 0.4);
+            [path moveToPoint:CGPointMake(x - 4.5, 0)];
+            [path addLineToPoint:CGPointMake(x + 4.5, 0)];
+            [path addLineToPoint:CGPointMake(x, length)];
+            [path closePath];
+        }
+    } else if (_theme == USDThemePiano) {
+        solid = YES;
+        for (CGFloat x = width; x > 0; x -= 15, i++) {
+            [path appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(x - 0.5, 0, 1, height)]];
+            if (i % 7 != 2 && i % 7 != 6) // no black key between E and F, or B and C
+                [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x - 4.5, -2, 9, height * 0.6 + 2) cornerRadius:1.5]];
+        }
+    } else if (_theme == USDThemeCircuit) { // copper traces that end in round pads
+        line = 1.5;
+        for (CGFloat x = width - 14; x > -20; x -= 38, i++) {
+            CGFloat from = height * (i % 2 ? 0.25 : 0.75), to = height - from;
+            [path moveToPoint:CGPointMake(x, from)];
+            [path addLineToPoint:CGPointMake(x - 12, from)];
+            [path addLineToPoint:CGPointMake(x - 12 - height * 0.5, to)];
+            [path addLineToPoint:CGPointMake(x - 46, to)];
+            [path moveToPoint:CGPointMake(x + 6, from)];
+            [path addArcWithCenter:CGPointMake(x + 3, from) radius:3 startAngle:0 endAngle:2 * M_PI clockwise:YES];
+        }
+    } else if (_theme == USDThemeBamboo) { // the knots
+        line = 1.5;
+        for (CGFloat x = width - 26; x > 0; x -= 44) {
+            for (NSNumber *side in @[@-2, @2]) {
+                [path moveToPoint:CGPointMake(x + side.doubleValue, 0)];
+                [path addQuadCurveToPoint:CGPointMake(x + side.doubleValue, height) controlPoint:CGPointMake(x + side.doubleValue * 2.5, mid)];
+            }
+        }
+    } else if (_theme == USDThemeSunset && !filled) { // bands that get wider towards the sea
+        solid = YES;
+        CGFloat y = height * 0.42;
+        for (NSInteger band = 1; band < 6; band++) {
+            [path appendPath:[UIBezierPath bezierPathWithRect:CGRectMake(0, y, width, band * 0.9)]];
+            y += height * 0.12;
+        }
+    } else if (_theme == USDThemeFilm) { // the holes along both edges
+        solid = YES;
+        for (CGFloat x = width - 12; x > 0; x -= 12) {
+            for (NSNumber *y in @[@4, @(height - 9)])
+                [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x - 3.5, y.doubleValue, 7, 5) cornerRadius:1.5]];
+        }
     } else {
         // Tape and wood are marked from the edge, like real ones.
         BOOL edge = _theme == USDThemeTape || _theme == USDThemeWood;
@@ -389,10 +517,14 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
     [CATransaction setDisableActions:YES];
     _fillArt.position = CGPointMake(-_thumbX, 0);
     [CATransaction commit];
+    // The pet runs on the top edge, just ahead of the thumb, where no finger covers it.
+    CGFloat lead = _thumbX - _thumb.bounds.size.width / 2 - 2, wide = _pet.bounds.size.width / 2;
+    [_pet goTo:CGPointMake(MIN(width - wide, MAX(wide, lead)), 1 - _pet.bounds.size.height / 2)];
     [self placeLabel];
 }
 
 - (void)showCount:(NSUInteger)count {
+    if (count > _shown) [_pet eat];
     if (count && count != _shown) { // the number bumps as it changes
         _label.transform = CGAffineTransformMakeScale(1.2, 1.2);
         [UIView animateWithDuration:0.14 delay:0 options:UIViewAnimationOptionBeginFromCurrentState

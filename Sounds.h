@@ -15,6 +15,7 @@ typedef NS_ENUM(NSInteger, USDSound) {
     USDSoundMelt,
     USDSoundInk,
     USDSoundPixelate,
+    USDSoundKO,      // Boss Fight won; the same in every pack
     USDSoundCount,
 };
 

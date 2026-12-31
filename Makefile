@@ -8,7 +8,7 @@ INSTALL_TARGET_PROCESSES = SpringBoard
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = Unsaid
-Unsaid_FILES = Tweak.x Scrubber.m RulerView.m TextEngine.m Crumble.m Sounds.m Drawer.m
+Unsaid_FILES = Tweak.x Scrubber.m RulerView.m TextEngine.m Crumble.m Sounds.m Drawer.m Pet.m Boss.m
 Unsaid_CFLAGS = -fobjc-arc
 Unsaid_FRAMEWORKS = UIKit QuartzCore AudioToolbox
 # Plain Objective-C swizzling: nothing here patches code pages.

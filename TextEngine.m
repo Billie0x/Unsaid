@@ -1,4 +1,5 @@
 #import "TextEngine.h"
+#import "Boss.h"
 #import "Crumble.h"
 #import "Drawer.h"
 #import "RulerView.h"
@@ -113,6 +114,10 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
     NSUInteger _markedCount;  // visible characters
     CAShapeLayer *_overlay;
 
+    USDBoss *_boss;
+    NSString *_whole;   // the whole field, only while Boss Fight is on
+    NSUInteger _cursor; // where the slide started in it
+
     NSMutableArray<USDRemoval *> *_history; // newest last, gone when the app is left
     __weak USDDrawer *_drawer;
     BOOL _unseen; // the newest removal could not be read, so a swipe up has nothing to bring back
@@ -136,6 +141,7 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
     _lastSession = _finishedSession = -1;
     _ackToken = _statToken = NOTIFY_TOKEN_INVALID;
     _history = [NSMutableArray new];
+    _boss = [USDBoss new];
     notify_register_check(USD_NOTE_ACK, &_ackToken);
     notify_register_check(USD_NOTE_STAT, &_statToken);
 
@@ -271,10 +277,12 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
     _keyboardIsOurs = NO;
     [_drawer close];
     [self abandon];
+    [_boss leave:0];
 }
 
 - (void)appCovered:(NSNotification *)note {
     [self abandon];
+    [_boss leave:0];
     [_drawer close]; // its text must not show in the app switcher
 }
 
@@ -354,8 +362,25 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
     if (text && (NSInteger)text.length == window) {
         _text = text;
         _windowReachesStart = window == total;
+        if (USDCurrentPrefs().boss) [self meetBoss:input cursor:total];
     }
     return YES;
+}
+
+// Boss Fight needs the length of the whole message, not only the part before the cursor.
+- (void)meetBoss:(UIResponder<UITextInput> *)input cursor:(NSUInteger)cursor {
+    BOOL known = [input isKindOfClass:UITextView.class] || [input isKindOfClass:UITextField.class];
+    NSString *whole = known ? fieldText(input) : nil;
+    // Trust it only when it agrees with what stands before the cursor.
+    if (cursor > whole.length || ![[whole substringToIndex:cursor] hasSuffix:_text]) return;
+    _whole = whole;
+    _cursor = cursor;
+}
+
+// What stays of the message; 0 when only spaces would be left.
+- (NSUInteger)leftOfWhole {
+    NSString *rest = [_whole stringByReplacingCharactersInRange:NSMakeRange(_cursor - _markedLength, _markedLength) withString:@""];
+    return [rest stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length ? rest.length : 0;
 }
 
 - (UITextRange *)markedRangeFor:(UIResponder<UITextInput> *)input {
@@ -393,6 +418,7 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
         if (length != _markedLength) {
             _markedLength = length;
             [self drawIn:input];
+            if (_whole) [_boss aimAt:self.leftOfWhole of:_whole.length field:input window:[self viewOf:input].window];
         }
     } else if (m.count >= kBlindMax) {
         ack.count = kBlindMax;
@@ -492,9 +518,12 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
                 [self report:m.session letters:_markedCount words:wordCount(removal.text)];
             }
             [self crumble:range in:input prefs:prefs];
+            NSUInteger left = _whole ? self.leftOfWhole : 0;
             [self remove:range from:input];
-        } else if (_originalRange) {
-            input.selectedTextRange = _originalRange;
+            if (_whole && [_boss hit:left accent:USDAccentColor(prefs)] && prefs.sounds) USDPlay(USDSoundKO, prefs.pack);
+        } else {
+            if (_originalRange) input.selectedTextRange = _originalRange;
+            [_boss leave:0.4];
         }
     } else {
         NSInteger count = MIN((NSInteger)m.count, kBlindMax);
@@ -568,6 +597,7 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
 - (void)abandon {
     if (!_active) return;
     [self clearOverlay];
+    [_boss leave:0.4];
     UIResponder<UITextInput> *input = _input;
     if (input && _text && _originalRange && _markedLength) input.selectedTextRange = _originalRange;
     [self reset];
@@ -578,7 +608,7 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
     _input = nil;
     _originalRange = nil;
     _anchor = nil;
-    _text = nil;
+    _text = _whole = nil;
     _markedLength = _markedCount = _heard = 0;
 }
 
@@ -603,6 +633,7 @@ static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
     _run = nil;
     if (_watched == input) [self watch:input];
     USDPrefs prefs = USDCurrentPrefs();
+    if (_boss.card && input == _watched) [_boss heal:_seen.length field:input];
     if (prefs.sounds) USDPlay(USDSoundRestore, prefs.pack);
     UITextPosition *end = input.selectedTextRange.start;
     UITextPosition *from = end ? [input positionFromPosition:end offset:-(NSInteger)removal.text.length] : nil;

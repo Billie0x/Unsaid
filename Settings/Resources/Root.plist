@@ -7,23 +7,23 @@
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDStyleCell</string><key>height</key><integer>104</integer></dict>
 <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Color</string></dict>
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDColorCell</string><key>height</key><integer>64</integer></dict>
-<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Ruler</string></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Ruler</string><key>footerText</key><string>Slide for more.</string></dict>
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDThemeCell</string><key>height</key><integer>98</integer></dict>
 <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Speed</string><key>footerText</key><string>Faster removes more text for the same movement.</string></dict>
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDSpeedCell</string><key>height</key><integer>56</integer></dict>
-<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Animation</string><key>footerText</key><string>What removed text does. Each one has its own sound. Tap one to try it. Surprise picks a different one each time. With Combo Mode, removing text several times in a row makes the effects bigger and counts x2, x3, x4.</string></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Animation</string><key>footerText</key><string>What removed text does. Each one has its own sound. Tap one to try it, or roll the dice to get a different one each time. With Combo Mode, removing text several times in a row makes the effects bigger and counts x2, x3, x4.</string></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>crumble</string><key>label</key><string>Animations</string><key>default</key><true/></dict>
-<dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDEffectCell</string><key>height</key><integer>268</integer></dict>
+<dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDEffectCell</string><key>height</key><integer>246</integer></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>combo</string><key>label</key><string>Combo Mode</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Sounds and Haptics</string><key>footerText</key><string>A sound pack adds its own ticks and hits. Each animation keeps its own sound. Sounds follow the ringer volume and stay quiet in silent mode.</string></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sounds</string><key>label</key><string>Sounds</string><key>default</key><true/></dict>
+<dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDPackCell</string><key>height</key><integer>98</integer></dict>
+<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>haptics</string><key>label</key><string>Haptics</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Gestures</string><key>footerText</key><string>Fast drags take whole words. While dragging, slide your finger down to take whole sentences, or up to cancel. Swipe up from backspace to bring text back, and again for older text, up to 10 times. For the Trash Drawer, swipe up and keep holding, then tap the text you want back. Passwords are never kept.</string></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>wordSnap</string><key>label</key><string>Snap to Words</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sentences</string><key>label</key><string>Slide Down for Sentences</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>undo</string><key>label</key><string>Swipe Up to Restore</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>drawer</string><key>label</key><string>Trash Drawer</string><key>default</key><true/></dict>
-<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Feedback</string><key>footerText</key><string>A sound pack adds its own ticks and hits. Each animation keeps its own sound. Sounds follow the ringer volume and stay quiet in silent mode.</string></dict>
-<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>sounds</string><key>label</key><string>Sounds</string><key>default</key><true/></dict>
-<dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDPackCell</string><key>height</key><integer>98</integer></dict>
-<dict><key>cell</key><string>PSSwitchCell</string><key>key</key><string>haptics</string><key>label</key><string>Haptics</string><key>default</key><true/></dict>
 <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Taken Back So Far</string><key>footerText</key><string>Only the numbers are kept, never what you wrote.</string></dict>
 <dict><key>cell</key><string>PSStaticTextCell</string><key>cellClass</key><string>USDCounterCell</string><key>height</key><integer>84</integer></dict>
 <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Reset Stats</string><key>action</key><string>resetStats</string></dict>

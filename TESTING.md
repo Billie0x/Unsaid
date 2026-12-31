@@ -34,7 +34,7 @@ On each device, in Notes, Messages, Safari and one App Store app:
 16. Tap backspace quickly 20 times. 20 characters go.
 17. Hold backspace 10 times in a row. It repeats every time.
 18. Update from 0.4.0. Only one Unsaid is installed, and settings and stats are still there.
-19. Swipe up from backspace and keep holding. The Trash Drawer opens above the keyboard. Lift, then tap a row. That text returns.
+19. Swipe up from backspace and keep holding. The Trash Drawer opens above the keyboard. Lift, then tap a row. That text returns. Try it after a slide, after holding backspace normally, and after deleting selected text.
 20. Swipe up and lift quickly. The newest text returns and no drawer opens.
 21. Leave the app with the drawer open. It is gone, also in the app switcher, and its list is empty.
 22. Remove text five times within a few seconds. x2 to x5 appear, and the effects grow.

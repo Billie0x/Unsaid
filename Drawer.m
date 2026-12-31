@@ -60,7 +60,7 @@ static const CGFloat kRow = 52, kTitle = 46;
     if (!texts.count) {
         title.text = @"Nothing Here Yet";
         UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(16, kTitle - 6, width - 32, kRow)];
-        hint.text = @"Text you remove in this app shows up here until you leave it.";
+        hint.text = @"Text you delete in this app shows up here until you leave it.";
         hint.font = [UIFont systemFontOfSize:14];
         hint.textColor = UIColor.secondaryLabelColor;
         hint.numberOfLines = 2;

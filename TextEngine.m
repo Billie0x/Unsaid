@@ -3,10 +3,12 @@
 #import "Drawer.h"
 #import "RulerView.h"
 #import "Sounds.h"
+#import <objc/runtime.h>
 
 static const NSInteger kWindow = 4000;  // most characters one scrub can reach
 static const NSInteger kBlindMax = 500; // cap where the text cannot be read
 static const NSUInteger kHistory = 10;  // removals that can be brought back
+static const NSUInteger kWatchMax = 20000; // longer texts are not watched for normal deletes
 
 USDPrefs USDCurrentPrefs(void) {
     static int token = NOTIFY_TOKEN_INVALID;
@@ -71,6 +73,29 @@ static NSUInteger wordCount(NSString *text) {
     return count;
 }
 
+static NSUInteger letterCount(NSString *text) {
+    __block NSUInteger count = 0;
+    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                             options:NSStringEnumerationByComposedCharacterSequences | NSStringEnumerationSubstringNotRequired
+                          usingBlock:^(NSString *s, NSRange range, NSRange enclosing, BOOL *stop) { count++; }];
+    return count;
+}
+
+// The whole text of a field; nil for passwords and very long texts.
+static NSString *fieldText(UIResponder<UITextInput> *field) {
+    if ([field respondsToSelector:@selector(isSecureTextEntry)] && field.isSecureTextEntry) return nil;
+    if ([field isKindOfClass:UITextView.class] && ((UITextView *)field).textStorage.length > kWatchMax) return nil;
+    NSString *text = [(UITextView *)field text] ?: @"";
+    return text.length > kWatchMax ? nil : [text copy];
+}
+
+// Everything before the cursor, however the field counts it.
+static NSString *textBeforeCursor(UIResponder<UITextInput> *input) {
+    UITextPosition *start = input.beginningOfDocument, *end = input.selectedTextRange.end;
+    UITextRange *range = start && end ? [input textRangeFromPosition:start toPosition:end] : nil;
+    return range ? [input textInRange:range] : nil;
+}
+
 @implementation USDTextEngine {
     int _scrubToken, _ackToken, _statToken;
     BOOL _keyboardIsOurs;
@@ -90,6 +115,14 @@ static NSUInteger wordCount(NSString *text) {
 
     NSMutableArray<USDRemoval *> *_history; // newest last, gone when the app is left
     __weak USDDrawer *_drawer;
+    BOOL _unseen; // the newest removal could not be read, so a swipe up has nothing to bring back
+
+    // Normal deletes: the field being typed in and its text after the last change.
+    __weak UIResponder<UITextInput> *_watched;
+    NSString *_seen;
+    USDRemoval *_run; // grows while backspace keeps deleting
+    NSUInteger _runAt;
+    BOOL _editing; // the change is ours
 }
 
 + (instancetype)shared {
@@ -124,9 +157,109 @@ static NSUInteger wordCount(NSString *text) {
     }
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardGone:)
                                                name:UIKeyboardDidHideNotification object:nil];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appLeft:)
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appCovered:)
                                                name:UIApplicationWillResignActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appLeft:)
+                                               name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appBack:)
+                                               name:UIApplicationDidBecomeActiveNotification object:nil];
+    for (NSNotificationName name in @[UITextViewTextDidBeginEditingNotification, UITextFieldTextDidBeginEditingNotification]) {
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(editingBegan:) name:name object:nil];
+    }
+    for (NSNotificationName name in @[UITextViewTextDidChangeNotification, UITextFieldTextDidChangeNotification]) {
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(textChanged:) name:name object:nil];
+    }
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (Class type in @[UITextView.class, UITextField.class]) {
+            [self followSetter:@selector(setText:) of:type];
+            [self followSetter:@selector(setAttributedText:) of:type];
+        }
+    });
 }
+
+#pragma mark - Normal deletes
+
+// An app that empties the field after sending has not deleted anything.
+- (void)followSetter:(SEL)setter of:(Class)type {
+    Method method = class_getInstanceMethod(type, setter);
+    if (!method) return;
+    void (*original)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(method);
+    __weak typeof(self) weakSelf = self;
+    IMP follow = imp_implementationWithBlock(^(UIResponder<UITextInput> *field, id text) {
+        USDTextEngine *engine = NSThread.isMainThread ? weakSelf : nil;
+        BOOL ours = engine && engine->_watched == field;
+        if (ours) [engine compare:field]; // some apps restyle the text after every key
+        original(field, setter, text);
+        if (ours) [engine watch:field];
+    });
+    // Adds an override where the class only inherits the method.
+    if (!class_addMethod(type, setter, follow, method_getTypeEncoding(method))) method_setImplementation(method, follow);
+}
+
+- (void)watch:(UIResponder<UITextInput> *)field {
+    NSString *text = field ? fieldText(field) : nil;
+    if (field != _watched || ![text isEqualToString:_seen]) _run = nil;
+    _watched = field;
+    _seen = text;
+}
+
+- (void)editingBegan:(NSNotification *)note {
+    [self watch:note.object];
+}
+
+- (void)textChanged:(NSNotification *)note {
+    UIResponder<UITextInput> *field = note.object;
+    if (field == _watched) [self compare:field];
+    else [self watch:field];
+}
+
+// Keeps what a normal delete took: the old text with one piece missing and nothing added.
+- (void)compare:(UIResponder<UITextInput> *)field {
+    if (field.markedTextRange) return; // still composing Chinese or Japanese
+    NSString *old = _seen, *now = fieldText(field);
+    if (old && now && [old isEqualToString:now]) return;
+    _seen = now;
+    USDPrefs prefs = USDCurrentPrefs();
+    if (_editing || !old || !now || now.length >= old.length || !prefs.enabled || !(prefs.undo || prefs.drawer)) {
+        _run = nil;
+        return;
+    }
+    NSUInteger cut = old.length - now.length, at = NSNotFound;
+    UITextPosition *cursor = field.selectedTextRange.start;
+    NSInteger offset = cursor ? [field offsetFromPosition:field.beginningOfDocument toPosition:cursor] : -1;
+    NSUInteger same = [old commonPrefixWithString:now options:NSLiteralSearch].length;
+    for (NSNumber *guess in @[@(offset), @(same)]) {
+        NSInteger place = guess.integerValue;
+        if (place < 0 || place > (NSInteger)now.length || (NSUInteger)place > same) continue;
+        if (![[old substringFromIndex:place + cut] isEqualToString:[now substringFromIndex:place]]) continue;
+        at = place;
+        break;
+    }
+    if (at == NSNotFound) {
+        _run = nil;
+        return;
+    }
+    NSString *piece = [old substringWithRange:NSMakeRange(at, cut)];
+    if (_run && at + cut == _runAt) {
+        _run.text = [piece stringByAppendingString:_run.text];
+    } else {
+        _run = [USDRemoval new];
+        _run.text = piece;
+        _run.input = field;
+    }
+    _runAt = at;
+    // Fixing a single wrong letter would only push out what matters.
+    if (letterCount(_run.text) > 1 && [_history indexOfObjectIdenticalTo:_run] == NSNotFound) [self keep:_run];
+}
+
+- (void)keep:(USDRemoval *)removal {
+    [_history addObject:removal];
+    if (_history.count > kHistory) [_history removeObjectAtIndex:0];
+    _unseen = NO;
+}
+
+#pragma mark - Slides
 
 - (void)keyboardChanged:(NSNotification *)note {
     NSNumber *local = note.userInfo[UIKeyboardIsLocalUserInfoKey];
@@ -140,10 +273,19 @@ static NSUInteger wordCount(NSString *text) {
     [self abandon];
 }
 
-- (void)appLeft:(NSNotification *)note {
+- (void)appCovered:(NSNotification *)note {
     [self abandon];
     [_drawer close]; // its text must not show in the app switcher
+}
+
+- (void)appLeft:(NSNotification *)note {
     [_history removeAllObjects];
+    _run = nil;
+    _seen = nil;
+}
+
+- (void)appBack:(NSNotification *)note {
+    if (_watched) [self watch:_watched];
 }
 
 - (BOOL)canHandleLocally {
@@ -325,6 +467,14 @@ static NSUInteger wordCount(NSString *text) {
 }
 
 - (void)commit:(USDMessage)m input:(UIResponder<UITextInput> *)input {
+    _editing = YES;
+    [self commitNow:m input:input];
+    _editing = NO;
+    _run = nil;
+    if (_watched == input) [self watch:input];
+}
+
+- (void)commitNow:(USDMessage)m input:(UIResponder<UITextInput> *)input {
     [self clearOverlay];
     BOOL secure = [input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry;
     USDPrefs prefs = USDCurrentPrefs();
@@ -338,8 +488,7 @@ static NSUInteger wordCount(NSString *text) {
                 USDRemoval *removal = [USDRemoval new];
                 removal.text = [_text substringFromIndex:_text.length - _markedLength];
                 removal.input = input;
-                [_history addObject:removal];
-                if (_history.count > kHistory) [_history removeObjectAtIndex:0];
+                [self keep:removal];
                 [self report:m.session letters:_markedCount words:wordCount(removal.text)];
             }
             [self crumble:range in:input prefs:prefs];
@@ -348,10 +497,18 @@ static NSUInteger wordCount(NSString *text) {
             input.selectedTextRange = _originalRange;
         }
     } else {
-        // An older removal must not come back in place of this one, which was never seen.
-        [_history removeAllObjects];
         NSInteger count = MIN((NSInteger)m.count, kBlindMax);
+        NSString *before = secure ? nil : textBeforeCursor(input);
         for (NSInteger i = 0; i < count; i++) [input deleteBackward];
+        // This field counts its text in its own way. What is missing now is what went.
+        NSString *after = before.length ? (textBeforeCursor(input) ?: @"") : nil;
+        if (count) _unseen = YES;
+        if (after && after.length < before.length && [before hasPrefix:after]) {
+            USDRemoval *removal = [USDRemoval new];
+            removal.text = [before substringFromIndex:after.length];
+            removal.input = input;
+            [self keep:removal];
+        }
         if (!secure) [self report:m.session letters:count words:0];
     }
     [self reset];
@@ -428,7 +585,8 @@ static NSUInteger wordCount(NSString *text) {
 - (void)restoreLastDeletion {
     UIResponder<UITextInput> *input = USDFocusedInput();
     USDRemoval *last = _history.lastObject;
-    if (last && last.input == input) [self restore:last to:input];
+    // An older removal must not come back in place of one that was never seen.
+    if (last && !_unseen && last.input == input) [self restore:last to:input];
 }
 
 - (BOOL)isSecure:(UIResponder<UITextInput> *)input {
@@ -439,7 +597,11 @@ static NSUInteger wordCount(NSString *text) {
     if (!input || [self isSecure:input]) return;
     [_history removeObjectIdenticalTo:removal];
     USDComboReset();
+    _editing = YES;
     [input insertText:removal.text];
+    _editing = NO;
+    _run = nil;
+    if (_watched == input) [self watch:input];
     USDPrefs prefs = USDCurrentPrefs();
     if (prefs.sounds) USDPlay(USDSoundRestore, prefs.pack);
     UITextPosition *end = input.selectedTextRange.start;

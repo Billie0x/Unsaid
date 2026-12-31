@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.6.0%20beta-ff453a" alt="Version 0.6.0 beta">
+  <a href="https://github.com/Billie0x/Unsaid/releases"><img src="https://img.shields.io/github/v/release/Billie0x/Unsaid?include_prereleases&label=download&color=ff453a" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/iOS-15%20to%2026-b3202e" alt="Made for iOS 15 to 26">
   <img src="https://img.shields.io/badge/jailbreak-rootless%20%7C%20roothide-4a0f1a" alt="Rootless and roothide">
 </p>
@@ -11,6 +11,10 @@
 <p align="center">
   <b>Unsaid turns the backspace key into a slider.</b><br>
   Drag left to mark words, drag back to keep them, let go and they are gone.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Billie0x/Unsaid/releases"><b>⬇️ Download Unsaid</b></a>
 </p>
 
 ## Ten ways to go
@@ -57,10 +61,15 @@ In five colors, or any color you pick.
 
 ## Install
 
-Unsaid is a paid tweak, for rootless and roothide jailbreaks.
+1. Open [Releases](https://github.com/Billie0x/Unsaid/releases) on your iPhone and download the file for your jailbreak:
 
-1. Install it with Sileo or Zebra. It needs PreferenceLoader and your jailbreak's tweak loader.
-2. Respring, open Notes, type something and drag left from backspace. Everything else is in **Settings → Unsaid**.
+   | Your jailbreak | File |
+   |---|---|
+   | Rootless | `Unsaid_…_rootless.deb` |
+   | roothide | `Unsaid_…_roothide.deb` |
+
+2. Open it in Sileo or Zebra and install it. It needs PreferenceLoader and your jailbreak's tweak loader.
+3. Respring, open Notes, type something and drag left from backspace. Everything else is in **Settings → Unsaid**.
 
 > [!NOTE]
 > Unsaid is in beta. It is written for iOS 15 to 26, but it has mostly been tested in a simulator, not on real iPhones. If something goes wrong, enter your jailbreak's safe mode and remove Unsaid.
@@ -69,8 +78,10 @@ Unsaid is a paid tweak, for rootless and roothide jailbreaks.
 - It works with Apple's keyboard, not with third-party ones.
 - On web pages you see the ruler and the count, but no marked text, animations or restore.
 
+**Found a bug?** [Open an issue](https://github.com/Billie0x/Unsaid/issues) with your iPhone model, iOS version and jailbreak.
+
 <details>
-<summary><b>Project notes</b></summary>
+<summary><b>Build it yourself</b></summary>
 
 <br>
 

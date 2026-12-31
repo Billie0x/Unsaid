@@ -437,7 +437,7 @@ static void showBoss(UIView *root, BOOL ko) {
                 drag(2, USDPhaseMove, 24, USDSnapNone);
                 return;
             }
-            view.window.layer.speed = 0.12;
+            view.window.layer.speed = 0.3;
             drag(2, USDPhaseCommit, 4000, USDSnapNone);
         });
     });

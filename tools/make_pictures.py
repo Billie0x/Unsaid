@@ -270,7 +270,7 @@ def animations():
 
 # ---------------------------------------------------------------- the ruler themes
 
-RULERS = "Classic Glass Neon Minimal Wave Dots Rainbow Candy Tape Wood Katana Pixel".split()
+RULERS = "Classic Glass Neon Minimal Wave Dots Rainbow Candy Tape Wood Katana Pixel Galaxy Lava Ice Piano Circuit Bamboo Sunset Film".split()
 
 
 def ruler_marks(name, left, wide, top, tall, filled):
@@ -291,6 +291,38 @@ def ruler_marks(name, left, wide, top, tall, filled):
     if name == "Katana":
         y = top + tall * .68
         return f"M{left} {num(y)}" + "".join(f"c12 {-9 if i % 3 else -14} 23 9 34 0" for i in range(wide // 34 + 1)), False, 2
+    k, spots = 1.25, lambda first, step, stop: enumerate(range(right - first, left - stop, -step))  # k: picture size against the real ruler
+    if name == "Galaxy":
+        d = ""
+        for i, x in spots(20, 11, -10):
+            y, s = mid + math.sin(i * 2.4) * (mid - top - 10), (6.2 if i % 4 == 0 else 1.2 if i % 2 else 2)
+            d += (f"M{x} {num(y - s)}Q{x} {num(y)} {num(x + s)} {num(y)}Q{x} {num(y)} {x} {num(y + s)}Q{x} {num(y)} {num(x - s)} {num(y)}Q{x} {num(y)} {x} {num(y - s)}z"
+                  if i % 4 == 0 else f"M{num(x - s)} {num(y)}a{s} {s} 0 1 0 {2 * s} 0a{s} {s} 0 1 0 {-2 * s} 0z")
+        return d, True, 0
+    if name == "Lava":
+        d = ""
+        for i, x in spots(8, 33, 12):
+            lean = 9 if i % 2 else -7.5
+            d += (f"M{x} {top}L{num(x + lean)} {num(top + tall * .3)}L{num(x - lean * .6)} {num(top + tall * .62)}L{num(x + lean * .7)} {top + tall}"
+                  f"M{num(x + lean)} {num(top + tall * .3)}L{num(x + lean + 14)} {num(top + tall * (.45 if i % 2 else .2))}")
+        return d, False, 2
+    if name == "Ice":
+        return "".join(f"M{x - 5.6} {top}h11.2L{x} {num(top + tall * (.62 if i % 5 == 0 else .26 if i % 2 else .4))}z" for i, x in spots(12, 14, -5)), True, 0
+    if name == "Piano":
+        return "".join(f"M{x - .6} {top}h1.2v{tall}h-1.2z" + ("" if i % 7 in (2, 6) else f"M{x - 5.6} {top}h11.2v{num(tall * .6)}h-11.2z") for i, x in spots(0, 19, 0)), True, 0
+    if name == "Circuit":
+        d = ""
+        for i, x in spots(18, 48, 25):
+            a = top + tall * (.25 if i % 2 else .75)
+            b = 2 * mid - a
+            d += f"M{x} {num(a)}h-15L{num(x - 15 - tall * .5)} {num(b)}H{x - 58}M{x} {num(a)}a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0"
+        return d, False, 2
+    if name == "Bamboo":
+        return "".join(f"M{num(x + s * k)} {top}Q{num(x + s * 2.5 * k)} {mid} {num(x + s * k)} {top + tall}" for _, x in spots(32, 55, 0) for s in (-2, 2)), False, 2
+    if name == "Sunset" and not filled:
+        return "".join(f"M{left} {num(top + tall * (.3 + band * .12))}h{wide}v{num(band * 1.1)}h{-wide}z" for band in range(1, 6)), True, 0
+    if name == "Film":
+        return "".join(f"M{num(x - 4.4)} {y}h8.8v6.2h-8.8z" for _, x in spots(15, 15, 0) for y in (top + 5, top + tall - 11.2)), True, 0
     if name in ("Tape", "Wood"):
         return "".join(f"M{x} {top}v{num(tall * (.4 if i % 5 == 0 else .2))}" for i, x in enumerate(range(right - 24, left + 14, -11))), False, 2
     return "".join(f"M{x} {mid - (9 if i % 5 == 0 else 5)}V{mid + (9 if i % 5 == 0 else 5)}" for i, x in enumerate(range(right - 24, left + 16, -15))), False, 2
@@ -305,7 +337,11 @@ def themes():
              "Wave": ("#15151b", "#ffffff4d", RED + "24", RED), "Dots": ("#3f3f44", "#fff6", RED + "42", RED),
              "Rainbow": ("#3f3f44", "#fff6", "url(#rainbow)", "#ffffffd9"), "Candy": ("#3f3f44", "#fff6", RED, "#ffffff61"),
              "Tape": ("url(#tape)", "#1c1600cc", RED + "73", "#1c1600cc"), "Wood": ("url(#wood)", "#4a2a10e6", RED + "6b", "#4a2a10e6"),
-             "Katana": ("url(#blade)", "#fffffff2", RED + "99", "#ffffffcc"), "Pixel": ("#11111a", "#fff3", "none", RED)}
+             "Katana": ("url(#blade)", "#fffffff2", RED + "99", "#ffffffcc"), "Pixel": ("#11111a", "#fff3", "none", RED),
+             "Galaxy": ("url(#galaxy)", "#ffffffcc", RED + "66", "#fff"), "Lava": ("url(#rock)", "#ff6a1fb3", "url(#lava)", "#fff1b8d9"),
+             "Ice": ("url(#ice)", "#4fa6d6a6", RED + "6b", "#ffffffe6"), "Piano": ("#f8f7f2", "#17171b", RED + "73", "#17171be6"),
+             "Circuit": ("url(#board)", "#3be08f99", RED + "66", "#ffffffd9"), "Bamboo": ("url(#bamboo)", "#3f5e17bf", RED + "73", "#3f5e17bf"),
+             "Sunset": ("url(#sunset)", "#3a125880", RED + "80", "#ffffffd9"), "Film": ("#17171b", "#f4f1e8e6", RED + "80", "#f4f1e8e6")}
     rims = {"Glass": ("#ffffff66", 1.5), "Neon": (RED, 2.5), "Pixel": (RED, 3)}
     body = ""
     for n, name in enumerate(RULERS):
@@ -326,7 +362,8 @@ def themes():
             knob = f'<circle cx="{size - tall / 2}" cy="{tall / 2}" r="22" fill="{RED}"/>' + key_icon(size - tall / 2 - 1, tall / 2, .9)
         else:
             face, edge, wire = {"Neon": ("#1b1228", RED, 3), "Glass": ("url(#shine)", "#ffffff8c", 1.5), "Rainbow": (RED, "#fff", 3), "Candy": (RED, "#fff", 3),
-                                "Pixel": (RED, "#fff", 3), "Katana": ("#16161b", "#d9b24c", 3)}.get(name, (RED, "none", 0))
+                                "Pixel": (RED, "#fff", 3), "Katana": ("#16161b", "#d9b24c", 3),
+                                **{lit: (RED, "#fff", 3) for lit in ("Galaxy", "Lava", "Circuit", "Sunset", "Film")}}.get(name, (RED, "none", 0))
             knob = (f'<rect width="{size}" height="{tall}" rx="{r}" fill="{face}" stroke="{edge}" stroke-width="{wire}"/>'
                     + key_icon(size / 2 - 1, tall / 2, 1.15, RED if name in ("Neon", "Katana") else "#fff"))
         if neon:
@@ -346,8 +383,11 @@ def themes():
     defs = ('<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c13a4e"/><stop offset=".5" stop-color="#5b2a86"/><stop offset="1" stop-color="#1d4e89"/></linearGradient>'
             + shade("shine", "#ff8d86", "#ff4b40") + shade("tape", "#ffe45c", "#ffc60a") + shade("wood", "#e6bc82", "#c8904f")
             + shade("blade", "#6f7884", "#aeb6c1", "#f1f4f8", "#c3cad3")
+            + shade("galaxy", "#120a2e", "#3b1a6b", "#0b1740") + shade("rock", "#1e0c08", "#3d120a") + shade("lava", "#ffc93a", "#ff7a1a", "#d9260c")
+            + shade("ice", "#f1fbff", "#9ad5f2") + shade("board", "#0a3b2a", "#05261b") + shade("bamboo", "#c6dd7e", "#9cbf52", "#7a9e3a")
+            + shade("sunset", "#ffb259", "#f4517f", "#6a2c91")
             + shade("rainbow", "#f23d3d", "#f2b63d", "#b6f23d", "#3df25b", "#3df2f2", "#3d7af2", "#793df2", "#f23dd4", across=True))
-    return svg(1200, 6 * (h + 10), "The rulers: " + ", ".join(RULERS), defs, f"<g {FONT}>{body}</g>")
+    return svg(1200, len(RULERS) // 2 * (h + 10), "The rulers: " + ", ".join(RULERS), defs, f"<g {FONT}>{body}</g>")
 
 
 if __name__ == "__main__":

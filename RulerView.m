@@ -116,7 +116,6 @@ static CAGradientLayer *gradient(CGRect frame, NSArray<UIColor *> *colors, BOOL 
             tick = [UIColor colorWithWhite:1 alpha:0.3];
             fill = [color colorWithAlphaComponent:0.14];
             fillTick = color;
-            plainLabel = YES;
             break;
         case USDThemeDots:
             fillTick = color;

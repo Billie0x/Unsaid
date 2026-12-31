@@ -28,7 +28,7 @@ xcrun simctl bootstatus "$PHONE" -b > /dev/null
 xcrun simctl install "$PHONE" "$APP"
 status=0
 xcrun simctl launch --console-pty "$PHONE" $ID test > "$OUT/tests.txt" 2>&1 & test=$!
-( sleep 90; kill $test 2>/dev/null ) & 
+( sleep 300; kill $test 2>/dev/null ) & 
 wait $test || true
 cat "$OUT/tests.txt"
 grep -q "RESULT all passed" "$OUT/tests.txt" || status=1

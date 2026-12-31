@@ -2,6 +2,7 @@
 // anything else opens the real settings page for a screenshot.
 #import <dlfcn.h>
 #import <objc/message.h>
+#import "../../Crumble.h"
 #import "../../RulerView.h"
 #import "../../Scrubber.h"
 #import "../../Sounds.h"
@@ -110,7 +111,29 @@ static void runTests(UIView *root) {
     prefs.crumble = prefs.sentences = NO;
     back = USDUnpackPrefs(USDPackPrefs(prefs));
     check(@"new settings survive the trip", [NSString stringWithFormat:@"%d%d%d%d%d", back.sounds, back.crumble, back.sentences, back.undo, back.effect], @"10013");
-    check(@"iOS accepts the sounds", [NSString stringWithFormat:@"%d%d%d", USDSoundReady(USDSoundTick), USDSoundReady(USDSoundRemove), USDSoundReady(USDSoundRestore)], @"111");
+    prefs = USDDefaultPrefs();
+    prefs.color = USD_COLOR_CUSTOM;
+    prefs.custom = 0xFE12AB;
+    prefs.style = USDStyleSelection;
+    prefs.effect = USDEffectSurprise;
+    prefs.sensitivity = 14;
+    back = USDUnpackPrefs(USDPackPrefs(prefs));
+    check(@"a picked color survives the trip", [NSString stringWithFormat:@"%d %06x %d %d %d", back.color, back.custom, back.style, back.effect, back.sensitivity], @"5 fe12ab 2 5 14");
+    CGFloat red = 0, green = 0, blue = 0, alpha = 0;
+    [[USDAccentColor(prefs) resolvedColorWithTraitCollection:root.traitCollection] getRed:&red green:&green blue:&blue alpha:&alpha];
+    check(@"the picked color is used", [NSString stringWithFormat:@"%02lx%02lx%02lx", lround(red * 255), lround(green * 255), lround(blue * 255)], @"fe12ab");
+    NSMutableString *ready = [NSMutableString new];
+    for (NSInteger i = 0; i < USDSoundCount; i++) [ready appendFormat:@"%d", USDSoundReady(i)];
+    check(@"iOS accepts all the sounds", ready, @"11111111");
+    BOOL repeated = NO, unpicked = NO;
+    USDEffect before = USDEffectSurprise;
+    for (int i = 0; i < 200; i++) {
+        USDEffect pick = USDPickEffect(USDEffectSurprise);
+        repeated |= pick == before;
+        unpicked |= pick >= USDEffectSurprise;
+        before = pick;
+    }
+    check(@"surprise always changes", [NSString stringWithFormat:@"%d%d", repeated, unpicked], @"00");
     NSString *starts = [NSString stringWithFormat:@"%ld%ld%ld%ld %ld%ld%ld%ld",
         (long)USDDragDecision(-6, 3, NO, YES), (long)USDDragDecision(-14, 4, NO, YES), (long)USDDragDecision(-3, -16, NO, YES), (long)USDDragDecision(9, 12, NO, YES),
         (long)USDDragDecision(-12, 2, YES, YES), (long)USDDragDecision(-26, 18, YES, YES), (long)USDDragDecision(4, -40, YES, YES), (long)USDDragDecision(-11, 14, NO, YES)];
@@ -157,7 +180,9 @@ static UIViewController *settingsPage(NSString *look) {
     NSError *error;
     NSBundle *bundle = [NSBundle bundleWithPath:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"UnsaidSettings.bundle"]];
     if (![bundle loadAndReturnError:&error]) printf("no page: %s\n", error.description.UTF8String);
-    save(@"color", [look isEqualToString:@"purple"] ? @2 : nil);
+    BOOL custom = [look isEqualToString:@"custom"] || [look isEqualToString:@"picker"];
+    save(@"color", custom ? @(USD_COLOR_CUSTOM) : [look isEqualToString:@"purple"] ? @2 : nil);
+    save(@"customColor", custom ? @0xFFD60A : nil);
     save(@"style", [look isEqualToString:@"purple"] ? @1 : nil);
     save(@"totalLetters", @12408);
     save(@"totalWords", @2316);
@@ -182,6 +207,12 @@ static void showEffect(UIView *root, NSInteger effect) {
         view.window.layer.speed = 0.07;
         drag(1, USDPhaseCommit, 16, USDSnapNone);
     });
+}
+
+static void tap(UIView *view, NSString *label) {
+    if ([view isKindOfClass:UIButton.class] && [view.accessibilityLabel isEqualToString:label])
+        [(UIButton *)view sendActionsForControlEvents:UIControlEventTouchUpInside];
+    for (UIView *child in view.subviews) tap(child, label);
 }
 
 static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
@@ -210,6 +241,10 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
             [table setContentOffset:CGPointMake(0, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.size.height) animated:NO];
         } else if ([look isEqualToString:@"middle"]) {
             [table setContentOffset:CGPointMake(0, 560) animated:NO];
+        } else if ([look isEqualToString:@"picker"]) {
+            tap(table, @"Custom color");
+        } else if ([look isEqualToString:@"reset"]) {
+            ((void (*)(id, SEL))objc_msgSend)(page, NSSelectorFromString(@"resetStats"));
         } else {
             id header = part(page, @"_header");
             ((void (*)(id, SEL, NSUInteger))objc_msgSend)(header, NSSelectorFromString(@"showMarked:"), 16);

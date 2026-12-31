@@ -20,6 +20,7 @@ static const NSTimeInterval kHoldDelay = 0.18;  // still for this long: normal k
 static const CGFloat kSnapVelocity = 650;       // pt/s above which whole words are taken
 static const CGFloat kCancelHeight = 70;        // lift the finger this far to cancel
 static const CGFloat kSentenceDepth = 36;       // slide the finger this far down for whole sentences
+static const NSTimeInterval kDrawerDelay = 0.35; // hold this long after swiping up for the Trash Drawer
 static const CGFloat kEdge = 14;                // auto-run zone at each end of the ruler
 
 #pragma mark - Gesture
@@ -134,6 +135,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     UISelectionFeedbackGenerator *_tick;
     UIImpactFeedbackGenerator *_thud;
     int _scrubToken, _ackToken;
+    NSTimer *_drawerTimer; // runs while a finger that swiped up is still down
 }
 
 + (void)attachToLayout:(UIView *)layout {
@@ -172,6 +174,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
 
 - (void)dealloc {
     [_link invalidate];
+    [_drawerTimer invalidate];
     if (_scrubToken != NOTIFY_TOKEN_INVALID) notify_cancel(_scrubToken);
     if (_ackToken != NOTIFY_TOKEN_INVALID) notify_cancel(_ackToken);
 }
@@ -197,7 +200,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     if (!key) return NO;
     _keyFrame = [key respondsToSelector:@selector(paddedFrame)] ? key.paddedFrame : key.frame;
     if (CGRectIsEmpty(_keyFrame)) _keyFrame = key.frame;
-    _first.allowsUpward = _prefs.undo;
+    _first.allowsUpward = _prefs.undo || _prefs.drawer;
     return !CGRectIsEmpty(_keyFrame);
 }
 
@@ -215,8 +218,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
             }
             _local = [USDTextEngine.shared canHandleLocally];
             if (drag.upward) {
-                [_thud impactOccurred];
-                [self send:USDPhaseUndo];
+                [self swipedUp];
                 return;
             }
             [self showRuler];
@@ -226,6 +228,11 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
             if (_ruler) [self update];
             break;
         case UIGestureRecognizerStateEnded:
+            if (drag.upward) {
+                // Lifted before the drawer opened: a plain swipe up.
+                if (_drawerTimer.valid) [self restoreLast];
+                break;
+            }
             if (!_ruler) break;
             // A tap that slipped a little is still a tap: delete one character.
             _slipped = _most == 0 && !_ruler.cancelling && !drag.first;
@@ -233,6 +240,7 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
             [self finish:_ruler.cancelling || ([self count] == 0 && !_slipped) ? USDPhaseCancel : USDPhaseCommit];
             break;
         case UIGestureRecognizerStateCancelled:
+            [_drawerTimer invalidate];
             if (_ruler) [self finish:USDPhaseCancel];
             break;
         default:
@@ -240,12 +248,37 @@ static const CGFloat kEdge = 14;                // auto-run zone at each end of 
     }
 }
 
+- (void)swipedUp {
+    [_drawerTimer invalidate];
+    _travel = _run = 0;
+    _snap = USDSnapNone;
+    if (!_prefs.drawer) {
+        [self restoreLast];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    _drawerTimer = [NSTimer timerWithTimeInterval:kDrawerDelay repeats:NO block:^(NSTimer *timer) {
+        USDScrubber *scrubber = weakSelf;
+        if (!scrubber) return;
+        [scrubber->_thud impactOccurred];
+        [scrubber send:USDPhaseDrawer];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_drawerTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)restoreLast {
+    [_drawerTimer invalidate];
+    if (!_prefs.undo) return;
+    [_thud impactOccurred];
+    [self send:USDPhaseUndo];
+}
+
 - (void)showRuler {
     UIView *layout = _layout;
     CGFloat margin = MAX(3, CGRectGetWidth(layout.bounds) - CGRectGetMaxX(_keyFrame));
     if (margin > 40) margin = 3;
     CGRect frame = CGRectMake(margin, _keyFrame.origin.y, CGRectGetMaxX(_keyFrame) - margin, _keyFrame.size.height);
-    _ruler = [[USDRulerView alloc] initWithFrame:frame thumbSize:_keyFrame.size color:USDAccentColor(_prefs)];
+    _ruler = [[USDRulerView alloc] initWithFrame:frame thumbSize:_keyFrame.size prefs:_prefs];
     _ruler.thumbX = frame.size.width;
     [layout addSubview:_ruler];
     [_ruler appear];

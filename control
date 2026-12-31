@@ -1,6 +1,6 @@
 Package: com.unsaid
 Name: Unsaid
-Version: 0.5.0
+Version: 0.6.0
 Architecture: iphoneos-arm
 Description: Slide the backspace key to take words back. Drag left to mark text, drag right to keep it, let go to delete.
 Maintainer: Billie

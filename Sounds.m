@@ -9,13 +9,45 @@ static double tone(double hz, double t) {
     return sin(2 * M_PI * hz * t);
 }
 
-// Fills a new buffer with samples between -1 and 1. The caller frees it.
-static double *renderSound(int sound, uint32_t *count) {
-    //                       tick  restore remove dust  vacuum shatter burn confetti
-    const double length[] = {0.03, 0.2,    0.24,  0.6,  0.62,  0.75,   0.9, 0.75};
-    const double loudness[] = {0.6, 0.7, 0.85, 0.4, 0.85, 0.85, 0.85, 0.85};
+static double square(double hz, double t) {
+    return tone(hz, t) >= 0 ? 0.6 : -0.6;
+}
+
+// One key of a mechanical keyboard, p seconds after it goes down.
+static double keyTap(double p, double hiss, double body) {
+    if (p < 0) return 0;
+    return hiss * exp(-p * 380) * 0.8 + tone(2600, p) * exp(-p * 260) * 0.35 + tone(body, p) * exp(-p * 75) * 0.8;
+}
+
+static double pluck(double p, double hz) {
+    double v = 0;
+    for (int k = 1; k < 7 && p >= 0; k++) v += tone(hz * k, p) * exp(-p * (5 + 3 * k)) / k;
+    return v;
+}
+
+// A number between 0 and 1 that is always the same for the same step.
+static double chance(int step, double salt) {
+    double x = sin(step * 127.1 + salt) * 43758.5453;
+    return x - floor(x);
+}
+
+// Ids 0-12 are USDSound. From 13 on come tick, restore and remove of each sound pack.
+static double *renderOne(int sound, uint32_t *count) {
+    static const double length[] = {
+        0.03, 0.2, 0.24,                 // tick, restore, remove
+        0.6, 0.62, 0.75, 0.9, 0.75,      // dust, vacuum, shatter, burn, confetti
+        0.95, 0.48, 0.9, 0.6, 0.55,      // black hole, glitch, melt, ink, pixelate
+        0.07, 0.27, 0.3,                 // keyboard
+        0.04, 0.4, 0.42,                 // retro
+        0.07, 0.9, 0.95,                 // samurai
+    };
+    static const double loudness[] = {
+        0.6, 0.7, 0.85, 0.4, 0.85, 0.85, 0.85, 0.85, 0.6, 0.42, 0.75, 0.8, 0.38,
+        0.6, 0.75, 0.9, 0.3, 0.5, 0.55, 0.5, 0.75, 0.85,
+    };
     const double seconds = length[sound];
     uint32_t frames = (uint32_t)(seconds * kRate), noise = 22222;
+    double held = 0;
     double *out = calloc(frames, sizeof(double));
     double phase = 0, smooth = 0, deep = 0, grain = 0, low = 0, band = 0, peak = 0;
     for (uint32_t i = 0; i < frames; i++) {
@@ -82,25 +114,119 @@ static double *renderSound(int sound, uint32_t *count) {
                 }
                 break;
             }
+            case 8: { // black hole: a deep hum that sinks and swells until it snaps shut
+                const double shut = 0.8;
+                double w = fmin(1, t / shut), open = t < shut ? 1 : exp(-(t - shut) * 45);
+                phase += 2 * M_PI * (38 + 170 * pow(1 - w, 1.6)) / kRate;
+                v = ((sin(phase) + 0.4 * sin(2 * phase) + 0.2 * sin(3 * phase)) * (0.35 + 0.65 * w) * (0.75 + 0.25 * sin(2 * M_PI * (4 + 7 * w) * t))
+                     + deep * 3 * w * w) * open;
+                if (t > shut) v += tone(52, t - shut) * exp(-(t - shut) * 22) * 1.4;
+                break;
+            }
+            case 9: { // glitch: a stuck, torn signal
+                int step = (int)(t / 0.022);
+                double kind = chance(step, 3.7), pitch = chance(step, 9.2);
+                if (i % 14 == 0) held = hiss;
+                v = kind < 0.22 ? 0 : kind < 0.5 ? held * 0.7 : square(150 + pitch * pitch * 2800, t);
+                v *= sqrt(1 - u);
+                break;
+            }
+            case 10: { // melt: it sags, and bubbles rise through it
+                const double at[] = {0.04, 0.2, 0.33, 0.52, 0.66};
+                phase += 2 * M_PI * (80 + 300 * (1 - u) * (1 - u)) / kRate;
+                v = sin(phase + 1.4 * tone(6, t)) * 0.45 * exp(-t * 2);
+                for (int n = 0; n < 5; n++) {
+                    double p = t - at[n];
+                    if (p > 0) v += sin(2 * M_PI * ((210 + 45 * n) * p + 1500 * p * p)) * exp(-p * 24) * (0.9 - 0.1 * n);
+                }
+                break;
+            }
+            case 11: { // ink: a fat drop, a splat and two small drips
+                const double at[] = {0, 0.21, 0.34}, big[] = {1, 0.5, 0.35};
+                v = smooth * exp(-t * 26) * 0.8 + deep * exp(-t * 14);
+                for (int n = 0; n < 3; n++) {
+                    double p = t - at[n];
+                    if (p > 0) v += sin(2 * M_PI * ((1250 + 260 * n) * p - 850 * (1 - exp(-p * 55)) / 55)) * exp(-p * 30) * big[n];
+                }
+                break;
+            }
+            case 12: { // pixelate: a scale going down in square steps
+                int step = (int)(t / 0.055);
+                v = square(1568 * pow(2, -step * 3 / 12.0), t) * exp(-(t - step * 0.055) * 20) * (1 - 0.5 * u);
+                break;
+            }
+            case 13: // keyboard tick: down and up
+                v = keyTap(t, hiss, 330) + 0.35 * keyTap(t - 0.036, hiss, 520);
+                break;
+            case 14: // keyboard restore: three quick keys
+                v = keyTap(t, hiss, 260) + keyTap(t - 0.075, hiss, 310) + keyTap(t - 0.15, hiss, 370);
+                break;
+            case 15: // keyboard remove: the big key, with its spring
+                v = keyTap(t, hiss, 120) * 1.2 + tone(118, t) * exp(-t * 32) * 0.7 + tone(3100, t) * exp(-t * 18) * 0.05 + 0.5 * keyTap(t - 0.09, hiss, 210);
+                break;
+            case 16: // retro tick: a blip
+                v = square(1175, t) * exp(-t * 60);
+                break;
+            case 17: // retro restore: a coin
+                v = t < 0.08 ? square(988, t) : square(1319, t) * exp(-(t - 0.08) * 9);
+                break;
+            case 18: // retro remove: a laser falling in steps
+                v = square(1320 * pow(2, -(int)(t / 0.03) * 3 / 12.0), t) * (1 - u) + held * 0.12 * (1 - u);
+                if (i % 20 == 0) held = hiss;
+                break;
+            case 19: // samurai tick: wooden clappers
+                v = tone(1250, t) * exp(-t * 95) + 0.5 * tone(1930, t) * exp(-t * 130) + hiss * exp(-t * 320) * 0.3;
+                break;
+            case 20: // samurai restore: two koto strings
+                v = pluck(t, 440) + 0.9 * pluck(t - 0.13, 659.3);
+                break;
+            case 21: { // samurai remove: the blade cuts the air, then rings
+                const double hz[] = {2350, 3710, 5190, 6820, 8130};
+                const double cut = 0.1;
+                if (t < cut) v = (hiss - smooth) * pow(t / cut, 2) * 0.9;
+                else {
+                    double p = t - cut;
+                    v = hiss * exp(-p * 90) * 0.9;
+                    for (int n = 0; n < 5; n++) v += (tone(hz[n], p) + 0.6 * tone(hz[n] * 1.004, p)) * exp(-p * (5 + 2 * n)) * 0.3;
+                }
+                break;
+            }
         }
         v *= fmin(1, i / 40.0) * fmin(1, (frames - i) / 800.0); // no clicks at the ends
         out[i] = v;
         peak = fmax(peak, fabs(v));
     }
     // The long ones have one sharp peak each. Rounding it off lets the rest be heard.
-    double drive = sound < 3 ? 0 : 4;
-    for (uint32_t i = 0; i < frames && peak > 0; i++) {
-        double x = out[i] / peak;
-        out[i] = loudness[sound] * (drive > 0 ? tanh(drive * x) / tanh(drive) : x);
-    }
+    double drive = sound == 15 || sound == 21 ? 5 : sound < 3 || sound >= 13 ? 1.5 : sound < 9 ? 4 : 2.5;
+    for (uint32_t i = 0; i < frames && peak > 0; i++) out[i] = loudness[sound] * tanh(drive * out[i] / peak) / tanh(drive);
     *count = frames;
+    return out;
+}
+
+// Fills a new buffer with samples between -1 and 1. The caller frees it.
+// A pack brings its own tick, restore and hit; an animation keeps its sound under the hit.
+static double *renderSound(int sound, int pack, uint32_t *count) {
+    if (pack == 0) return renderOne(sound, count);
+    int first = 13 + (pack - 1) * 3;
+    if (sound < 3) return renderOne(first + sound, count);
+    uint32_t a = 0, b = 0;
+    double *own = renderOne(sound, &a), *hit = renderOne(first + 2, &b), peak = 0;
+    *count = a > b ? a : b;
+    double *out = calloc(*count, sizeof(double));
+    for (uint32_t i = 0; i < *count; i++) {
+        out[i] = (i < a ? own[i] * 0.6 : 0) + (i < b ? hit[i] * 0.8 : 0);
+        peak = fmax(peak, fabs(out[i]));
+    }
+    for (uint32_t i = 0; i < *count && peak > 0; i++) out[i] *= 0.88 / peak;
+    free(own);
+    free(hit);
     return out;
 }
 // RENDER END
 
-static NSData *soundData(USDSound sound) {
+static NSData *soundData(USDSound sound, USDPack pack) {
     uint32_t frames = 0;
-    double *samples = renderSound((int)sound, &frames);
+    double *samples = renderSound((int)sound, pack, &frames);
     uint32_t bytes = frames * 2;
     NSMutableData *data = [NSMutableData new];
     void (^put)(uint32_t, NSUInteger) = ^(uint32_t v, NSUInteger size) { [data appendBytes:&v length:size]; }; // little endian
@@ -113,38 +239,42 @@ static NSData *soundData(USDSound sound) {
     return data;
 }
 
-static SystemSoundID soundID(USDSound sound) {
-    static SystemSoundID ids[USDSoundCount];
-    static BOOL tried[USDSoundCount];
-    if (tried[sound]) return ids[sound];
-    tried[sound] = YES;
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"unsaid-2-%ld.wav", (long)sound]];
-    if (![soundData(sound) writeToFile:path atomically:YES]) return 0;
-    if (AudioServicesCreateSystemSoundID((__bridge CFURLRef)[NSURL fileURLWithPath:path], &ids[sound]) != kAudioServicesNoError) {
-        ids[sound] = 0;
+// Each one is made the first time it is needed.
+static SystemSoundID soundID(USDSound sound, USDPack pack) {
+    static SystemSoundID ids[USDPackCount][USDSoundCount];
+    static BOOL tried[USDPackCount][USDSoundCount];
+    SystemSoundID *made = &ids[pack][sound];
+    if (tried[pack][sound]) return *made;
+    tried[pack][sound] = YES;
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"unsaid-3-%d-%ld.wav", pack, (long)sound]];
+    if (![soundData(sound, pack) writeToFile:path atomically:YES]) return 0;
+    if (AudioServicesCreateSystemSoundID((__bridge CFURLRef)[NSURL fileURLWithPath:path], made) != kAudioServicesNoError) {
+        *made = 0;
         return 0;
     }
     UInt32 no = 0; // otherwise iOS mutes it when keyboard clicks are off
-    AudioServicesSetProperty(kAudioServicesPropertyIsUISound, sizeof(SystemSoundID), &ids[sound], sizeof(no), &no);
-    return ids[sound];
+    AudioServicesSetProperty(kAudioServicesPropertyIsUISound, sizeof(SystemSoundID), made, sizeof(no), &no);
+    return *made;
 }
 
-BOOL USDSoundReady(USDSound sound) {
-    return soundID(sound) != 0;
+BOOL USDSoundReady(USDSound sound, USDPack pack) {
+    return soundID(sound, pack) != 0;
 }
 
-void USDPlay(USDSound sound) {
+void USDPlay(USDSound sound, USDPack pack) {
     static CFAbsoluteTime lastTick;
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (sound == USDSoundTick) {
         if (now - lastTick < 0.04) return; // faster than this is just noise
         lastTick = now;
     }
-    SystemSoundID own = soundID(sound);
+    SystemSoundID own = soundID(sound, pack);
     AudioServicesPlaySystemSound(own ?: (sound == USDSoundTick ? 1104 : 1155)); // iOS's own key sounds
 }
 
 void USDPlayRemoved(USDPrefs prefs, USDEffect effect) {
     if (!prefs.sounds) return;
-    USDPlay(prefs.crumble && effect < USDEffectSurprise ? (USDSound)(USDSoundDust + effect) : USDSoundRemove);
+    // Surprise sits in the middle of the list and has no sound of its own.
+    USDSound own = (USDSound)(USDSoundDust + effect - (effect > USDEffectSurprise ? 1 : 0));
+    USDPlay(prefs.crumble && effect != USDEffectSurprise ? own : USDSoundRemove, prefs.pack);
 }

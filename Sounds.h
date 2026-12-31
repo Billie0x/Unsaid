@@ -10,10 +10,15 @@ typedef NS_ENUM(NSInteger, USDSound) {
     USDSoundShatter,
     USDSoundBurn,
     USDSoundConfetti,
+    USDSoundBlackHole,
+    USDSoundGlitch,
+    USDSoundMelt,
+    USDSoundInk,
+    USDSoundPixelate,
     USDSoundCount,
 };
 
-void USDPlay(USDSound sound);
+void USDPlay(USDSound sound, USDPack pack);
 // The sound for removed text. The effect must not be Surprise any more; see USDPickEffect.
 void USDPlayRemoved(USDPrefs prefs, USDEffect effect);
-BOOL USDSoundReady(USDSound sound); // YES when iOS accepted our own sound
+BOOL USDSoundReady(USDSound sound, USDPack pack); // YES when iOS accepted our own sound

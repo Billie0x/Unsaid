@@ -1,5 +1,6 @@
 #import "TextEngine.h"
 #import "Crumble.h"
+#import "Drawer.h"
 #import "RulerView.h"
 #import "Sounds.h"
 
@@ -88,6 +89,7 @@ static NSUInteger wordCount(NSString *text) {
     CAShapeLayer *_overlay;
 
     NSMutableArray<USDRemoval *> *_history; // newest last, gone when the app is left
+    __weak USDDrawer *_drawer;
 }
 
 + (instancetype)shared {
@@ -134,11 +136,13 @@ static NSUInteger wordCount(NSString *text) {
 
 - (void)keyboardGone:(NSNotification *)note {
     _keyboardIsOurs = NO;
+    [_drawer close];
     [self abandon];
 }
 
 - (void)appLeft:(NSNotification *)note {
     [self abandon];
+    [_drawer close]; // its text must not show in the app switcher
     [_history removeAllObjects];
 }
 
@@ -150,10 +154,17 @@ static NSUInteger wordCount(NSString *text) {
     if (m.session == _finishedSession) return; // late or repeated message
     if (m.phase == USDPhaseUndo) {
         _finishedSession = m.session;
+        [_drawer close];
         [self restoreLastDeletion];
         return;
     }
+    if (m.phase == USDPhaseDrawer) {
+        _finishedSession = m.session;
+        [self showDrawer];
+        return;
+    }
     if (m.session != _lastSession) {
+        [_drawer close];
         [self abandon];
         _lastSession = m.session;
         if (m.phase == USDPhaseCancel || ![self begin]) {
@@ -245,7 +256,7 @@ static NSUInteger wordCount(NSString *text) {
         ack.count = kBlindMax;
         ack.atStart = YES;
     }
-    if (m.phase == USDPhaseMove && ack.count != _heard && USDCurrentPrefs().sounds) USDPlay(USDSoundTick);
+    if (m.phase == USDPhaseMove && ack.count != _heard && USDCurrentPrefs().sounds) USDPlay(USDSoundTick, USDCurrentPrefs().pack);
     _heard = ack.count;
     notify_set_state(_ackToken, USDPackAck(ack));
     notify_post(USD_NOTE_ACK);
@@ -371,11 +382,18 @@ static NSUInteger wordCount(NSString *text) {
     if (!prefs.crumble || !window) return;
     // Backspace sits a little below the middle of the keyboard, at its right edge.
     CGPoint target = CGPointMake(CGRectGetMaxX(window.bounds) - 26, CGRectGetMaxY(window.bounds) - 130);
-    if (!CGRectIsEmpty(_keyboardFrame)) {
-        CGRect keyboard = [window convertRect:_keyboardFrame fromCoordinateSpace:window.screen.coordinateSpace];
+    CGRect keyboard = [self keyboardIn:window];
+    if (!CGRectIsEmpty(keyboard)) {
         target = CGPointMake(CGRectGetMaxX(keyboard) - 26, CGRectGetMinY(keyboard) + keyboard.size.height * 0.54);
     }
-    USDPlayRemoval(window, [self shownRectsOf:range in:input], prefs.effect, USDAccentColor(prefs), target);
+    // A single letter is not worth a combo.
+    NSUInteger combo = prefs.combo && _markedCount > 1 ? USDComboHit() : 1;
+    USDPlayRemoval(window, [self shownRectsOf:range in:input], prefs.effect, USDAccentColor(prefs), target, combo);
+}
+
+- (CGRect)keyboardIn:(UIWindow *)window {
+    if (CGRectIsEmpty(_keyboardFrame)) return CGRectZero;
+    return [window convertRect:_keyboardFrame fromCoordinateSpace:window.screen.coordinateSpace];
 }
 
 // iOS's smart delete also takes the space beside a whole word, which was never marked.
@@ -410,16 +428,41 @@ static NSUInteger wordCount(NSString *text) {
 - (void)restoreLastDeletion {
     UIResponder<UITextInput> *input = USDFocusedInput();
     USDRemoval *last = _history.lastObject;
-    if (!input || !last || last.input != input) return;
-    if ([input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry) return;
-    [_history removeLastObject];
-    [input insertText:last.text];
+    if (last && last.input == input) [self restore:last to:input];
+}
+
+- (BOOL)isSecure:(UIResponder<UITextInput> *)input {
+    return [input respondsToSelector:@selector(isSecureTextEntry)] && input.isSecureTextEntry;
+}
+
+- (void)restore:(USDRemoval *)removal to:(UIResponder<UITextInput> *)input {
+    if (!input || [self isSecure:input]) return;
+    [_history removeObjectIdenticalTo:removal];
+    USDComboReset();
+    [input insertText:removal.text];
     USDPrefs prefs = USDCurrentPrefs();
-    if (prefs.sounds) USDPlay(USDSoundRestore);
+    if (prefs.sounds) USDPlay(USDSoundRestore, prefs.pack);
     UITextPosition *end = input.selectedTextRange.start;
-    UITextPosition *from = end ? [input positionFromPosition:end offset:-(NSInteger)last.text.length] : nil;
+    UITextPosition *from = end ? [input positionFromPosition:end offset:-(NSInteger)removal.text.length] : nil;
     UITextRange *range = from ? [input textRangeFromPosition:from toPosition:end] : nil;
     if (range && prefs.crumble) USDPlayRestore([self viewOf:input].window, [self shownRectsOf:range in:input], USDAccentColor(prefs));
+}
+
+// Unlike a swipe up, a choice from the drawer may go into another field of the same app.
+- (void)showDrawer {
+    [_drawer close];
+    [self abandon];
+    UIResponder<UITextInput> *input = USDFocusedInput();
+    UIWindow *window = [self viewOf:input].window;
+    if (!window || [self isSecure:input]) return;
+    NSArray<USDRemoval *> *shown = _history.reverseObjectEnumerator.allObjects;
+    CGRect keyboard = [self keyboardIn:window];
+    CGFloat height = window.bounds.size.height;
+    CGFloat bottom = CGRectIsEmpty(keyboard) || CGRectGetMinY(keyboard) < height * 0.25 ? height * 0.6 : MIN(height, CGRectGetMinY(keyboard));
+    __weak typeof(self) weakSelf = self;
+    _drawer = [USDDrawer showIn:window texts:[shown valueForKey:@"text"] bottom:bottom accent:USDAccentColor(USDCurrentPrefs()) pick:^(NSUInteger row) {
+        [weakSelf restore:shown[row] to:USDFocusedInput()];
+    }];
 }
 
 @end

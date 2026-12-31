@@ -9,7 +9,7 @@ UIColor *USDColorOn(UIColor *background); // white, or near black on a light col
 @property (nonatomic) CGFloat thumbX; // centre of the thumb
 @property (nonatomic) BOOL cancelling;
 @property (nonatomic) BOOL sentences; // taking whole sentences
-- (instancetype)initWithFrame:(CGRect)frame thumbSize:(CGSize)size color:(UIColor *)color;
+- (instancetype)initWithFrame:(CGRect)frame thumbSize:(CGSize)size prefs:(USDPrefs)prefs; // color and theme
 - (void)showCount:(NSUInteger)count;
 - (void)appear; // grows out of the backspace key
 - (void)leave;  // slides home, fades and removes itself

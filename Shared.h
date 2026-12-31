@@ -20,6 +20,7 @@ typedef NS_ENUM(uint8_t, USDPhase) {
     USDPhaseCommit = 2,
     USDPhaseCancel = 3,
     USDPhaseUndo = 4,
+    USDPhaseDrawer = 5, // show the last removals to choose from
 };
 
 typedef NS_ENUM(uint8_t, USDStyle) {
@@ -42,6 +43,29 @@ typedef NS_ENUM(uint8_t, USDEffect) {
     USDEffectBurn = 3,
     USDEffectConfetti = 4,
     USDEffectSurprise = 5, // a different one each time
+    USDEffectBlackHole = 6,
+    USDEffectGlitch = 7,
+    USDEffectMelt = 8,
+    USDEffectInk = 9,
+    USDEffectPixelate = 10,
+    USDEffectCount = 11,
+};
+
+// Adds its own ticks and hits. The sound of the animation stays.
+typedef NS_ENUM(uint8_t, USDPack) {
+    USDPackNatural = 0,
+    USDPackKeyboard = 1,
+    USDPackRetro = 2,
+    USDPackSamurai = 3,
+    USDPackCount = 4,
+};
+
+typedef NS_ENUM(uint8_t, USDTheme) {
+    USDThemeClassic = 0,
+    USDThemeGlass = 1,
+    USDThemeNeon = 2,
+    USDThemeMinimal = 3,
+    USDThemeCount = 4,
 };
 
 typedef struct {
@@ -64,7 +88,7 @@ static inline BOOL USDUnpackMessage(uint64_t v, USDMessage *m) {
     m->phase = (USDPhase)((v >> 24) & 0xFF);
     m->snap = (USDSnap)((v >> 16) & 0xFF);
     m->count = v & 0xFFFF;
-    return m->phase >= USDPhaseMove && m->phase <= USDPhaseUndo;
+    return m->phase >= USDPhaseMove && m->phase <= USDPhaseDrawer;
 }
 
 typedef struct {
@@ -94,21 +118,27 @@ typedef struct {
     uint8_t color;       // 0 red, 1 blue, 2 purple, 3 orange, 4 green, 5 custom
     uint8_t sensitivity; // points of travel per character, 3...14
     uint32_t custom;     // 0xRRGGBB, used by color 5
+    BOOL combo, drawer;
+    USDPack pack;
+    USDTheme theme;
 } USDPrefs;
 
 #define USD_COLOR_CUSTOM 5
-#define USD_PREFS_MAGIC 0xB6ULL // changes whenever the layout below does
+#define USD_PREFS_MAGIC 0xB7ULL // changes whenever the layout below does
 
 static inline USDPrefs USDDefaultPrefs(void) {
-    return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7, 0x00C7BE};
+    return (USDPrefs){YES, YES, YES, YES, YES, YES, YES, USDStyleHighlight, USDEffectDust, 0, 7, 0x00C7BE,
+                      YES, YES, USDPackNatural, USDThemeClassic};
 }
 
-// Bits: 0-6 switches, 8-9 style, 10-12 color, 13-16 sensitivity, 17-19 effect, 24-47 custom color.
+// Bits: 0-7 switches, 8-9 style, 10-12 color, 13-16 sensitivity, 17-20 effect, 21-22 pack, 23 drawer,
+// 24-47 custom color, 48-49 theme.
 static inline uint64_t USDPackPrefs(USDPrefs p) {
     return (USD_PREFS_MAGIC << 56) | (p.enabled ? 1 : 0) | (p.haptics ? 2 : 0) | (p.wordSnap ? 4 : 0) |
            (p.undo ? 8 : 0) | (p.crumble ? 16 : 0) | (p.sounds ? 32 : 0) | (p.sentences ? 64 : 0) |
            ((uint64_t)(p.style & 3) << 8) | ((uint64_t)(p.color & 7) << 10) | ((uint64_t)(p.sensitivity & 15) << 13) |
-           ((uint64_t)(p.effect & 7) << 17) | ((uint64_t)(p.custom & 0xFFFFFF) << 24);
+           ((uint64_t)(p.effect & 15) << 17) | ((uint64_t)(p.custom & 0xFFFFFF) << 24) |
+           (p.combo ? 128 : 0) | ((uint64_t)(p.pack & 3) << 21) | ((uint64_t)(p.drawer ? 1 : 0) << 23) | ((uint64_t)(p.theme & 3) << 48);
 }
 
 static inline USDPrefs USDUnpackPrefs(uint64_t v) {
@@ -124,7 +154,11 @@ static inline USDPrefs USDUnpackPrefs(uint64_t v) {
     p.style = (USDStyle)((v >> 8) & 3);
     p.color = (v >> 10) & 7;
     p.sensitivity = MIN(14, MAX(3, (int)((v >> 13) & 15)));
-    p.effect = (USDEffect)MIN((int)USDEffectSurprise, (int)((v >> 17) & 7));
+    p.effect = (USDEffect)MIN((int)USDEffectCount - 1, (int)((v >> 17) & 15));
+    p.combo = (v & 128) != 0;
+    p.pack = (USDPack)((v >> 21) & 3);
+    p.drawer = ((v >> 23) & 1) != 0;
+    p.theme = (USDTheme)((v >> 48) & 3);
     p.custom = (v >> 24) & 0xFFFFFF;
     return p;
 }
@@ -147,7 +181,11 @@ static inline USDPrefs USDStoredPrefs(void) {
     p.style = (USDStyle)USDReadInt(CFSTR("style"), d.style);
     p.color = (uint8_t)MIN(USD_COLOR_CUSTOM, MAX(0, USDReadInt(CFSTR("color"), d.color)));
     p.custom = (uint32_t)(USDReadInt(CFSTR("customColor"), d.custom) & 0xFFFFFF);
-    p.effect = (USDEffect)MIN(USDEffectSurprise, MAX(0, USDReadInt(CFSTR("effect"), d.effect)));
+    p.effect = (USDEffect)MIN(USDEffectCount - 1, MAX(0, USDReadInt(CFSTR("effect"), d.effect)));
+    p.combo = USDReadInt(CFSTR("combo"), d.combo) != 0;
+    p.drawer = USDReadInt(CFSTR("drawer"), d.drawer) != 0;
+    p.pack = (USDPack)MIN(USDPackCount - 1, MAX(0, USDReadInt(CFSTR("pack"), d.pack)));
+    p.theme = (USDTheme)MIN(USDThemeCount - 1, MAX(0, USDReadInt(CFSTR("theme"), d.theme)));
     p.sensitivity = (uint8_t)MIN(14, MAX(3, USDReadInt(CFSTR("sensitivity"), d.sensitivity)));
     return p;
 }

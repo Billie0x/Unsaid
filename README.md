@@ -12,11 +12,13 @@ Slide the backspace key to take words back.
 | Hold at the left end | Keeps going through long text |
 | Slide your finger up while scrubbing | Cancels |
 | Slide your finger down while scrubbing | Takes whole sentences |
+| Swipe up from backspace and hold | Opens the Trash Drawer: tap one of the last 10 removals to get it back |
 | Swipe up from backspace | Restores the last scrubbed text; again for older ones, up to 10 |
 
 You can also hold backspace first and slide left afterwards. Removed text turns to
-dust, is vacuumed into the key, shatters, burns or becomes confetti. Settings
-counts what you have taken back.
+dust, is vacuumed into the key, shatters, burns, becomes confetti, falls into a black
+hole, glitches, melts, turns to ink or pixelates. Several removals in a row make a combo.
+Settings has ruler themes and sound packs, and counts what you have taken back.
 
 ## Building
 
@@ -33,8 +35,9 @@ newer devices.
 
 - `Scrubber.m` runs where the keyboard is drawn: gesture, ruler, haptics.
 - `TextEngine.m` runs in the app: marking, deleting, restoring.
+- `Drawer.m` is the Trash Drawer. It is drawn in the app, so removed text never leaves it.
 - `Crumble.m` draws the animations, `Sounds.m` makes and plays the sounds (in the app).
-- `Sounds.m` writes its eight small sounds to the app's temporary folder. Each animation has its own.
+- `Sounds.m` writes its small sounds to the app's temporary folder. Each animation has its own.
 - `Shared.h` is the link between them. From iOS 17 they are separate processes,
   so they exchange small Darwin notification states. No text is ever sent, only
   a character count.

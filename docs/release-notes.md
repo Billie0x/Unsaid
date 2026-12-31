@@ -1,4 +1,4 @@
-The first public version of Unsaid. Drag left from backspace to mark words, drag back to keep them, and let go to remove them.
+Unsaid turns the backspace key into a slider. Drag left from backspace to mark words, drag back to keep them, and let go to remove them.
 
 ### What's inside
 

@@ -30,6 +30,17 @@ static void put(UITextView *view, NSString *text, NSUInteger cursor) {
     view.selectedRange = NSMakeRange(cursor, 0);
 }
 
+// Taps every button with this label that can be tapped, and says how many there were.
+static int tap(UIView *view, NSString *label) {
+    if (!view.userInteractionEnabled) return 0;
+    int hits = 0;
+    if ([view isKindOfClass:UIButton.class] && [view.accessibilityLabel isEqualToString:label]) {
+        [(UIButton *)view sendActionsForControlEvents:UIControlEventTouchUpInside];
+        hits++;
+    }
+    for (UIView *child in [view.subviews copy]) hits += tap(child, label);
+    return hits;
+}
 static void runTests(UIView *root) {
     UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 100, 340, 200)];
     UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 320, 340, 40)];
@@ -82,6 +93,21 @@ static void runTests(UIView *root) {
     drag(8, USDPhaseCommit, 900, USDSnapNone);
     check(@"past the start", view.text, @"");
 
+    put(view, @"one two three", 13);
+    drag(60, USDPhaseCommit, 5, USDSnapNone);
+    drag(61, USDPhaseCommit, 4, USDSnapNone);
+    drag(62, USDPhaseCommit, 2, USDSnapNone);
+    check(@"three removals", view.text, @"on");
+    drag(63, USDPhaseDrawer, 0, USDSnapNone);
+    check(@"the drawer opens", [NSString stringWithFormat:@"%d", tap(view.window, @"two")], @"1");
+    check(@"the tapped text comes back", view.text, @"ontwo ");
+    drag(64, USDPhaseUndo, 0, USDSnapNone);
+    check(@"swipe up still takes the newest", view.text, @"ontwo e ");
+    drag(65, USDPhaseDrawer, 0, USDSnapNone);
+    check(@"what came back is gone from the drawer", [NSString stringWithFormat:@"%d", tap(view.window, @"two")], @"0");
+    drag(66, USDPhaseMove, 0, USDSnapNone);
+    drag(66, USDPhaseCancel, 0, USDSnapNone);
+
     int stat = 0;
     uint64_t counted = 0;
     notify_register_check(USD_NOTE_STAT, &stat);
@@ -123,14 +149,24 @@ static void runTests(UIView *root) {
     [[USDAccentColor(prefs) resolvedColorWithTraitCollection:root.traitCollection] getRed:&red green:&green blue:&blue alpha:&alpha];
     check(@"the picked color is used", [NSString stringWithFormat:@"%02lx%02lx%02lx", lround(red * 255), lround(green * 255), lround(blue * 255)], @"fe12ab");
     NSMutableString *ready = [NSMutableString new];
-    for (NSInteger i = 0; i < USDSoundCount; i++) [ready appendFormat:@"%d", USDSoundReady(i)];
-    check(@"iOS accepts all the sounds", ready, @"11111111");
+    for (NSInteger pack = 0; pack < USDPackCount; pack++) for (NSInteger i = 0; i < USDSoundCount; i++) [ready appendFormat:@"%d", USDSoundReady(i, pack)];
+    check(@"iOS accepts all the sounds", ready, [@"" stringByPaddingToLength:52 withString:@"1" startingAtIndex:0]);
+    prefs = USDDefaultPrefs();
+    prefs.effect = USDEffectPixelate;
+    prefs.pack = USDPackSamurai;
+    prefs.theme = USDThemeMinimal;
+    prefs.custom = 0xFFFFFF;
+    prefs.combo = NO;
+    back = USDUnpackPrefs(USDPackPrefs(prefs));
+    check(@"pack, theme and combo survive the trip", [NSString stringWithFormat:@"%d %d %d %d %d %06x", back.effect, back.pack, back.theme, back.combo, back.drawer, back.custom], @"10 3 3 0 1 ffffff");
+    check(@"combo counts up and runs out", [NSString stringWithFormat:@"%lu %lu %lu %lu", (unsigned long)USDComboAfter(0, 900), (unsigned long)USDComboAfter(1, 1),
+        (unsigned long)USDComboAfter(4, 3), (unsigned long)USDComboAfter(7, 4)], @"1 2 5 1");
     BOOL repeated = NO, unpicked = NO;
     USDEffect before = USDEffectSurprise;
     for (int i = 0; i < 200; i++) {
         USDEffect pick = USDPickEffect(USDEffectSurprise);
         repeated |= pick == before;
-        unpicked |= pick >= USDEffectSurprise;
+        unpicked |= pick == USDEffectSurprise || pick >= USDEffectCount;
         before = pick;
     }
     check(@"surprise always changes", [NSString stringWithFormat:@"%d%d", repeated, unpicked], @"00");
@@ -183,6 +219,8 @@ static UIViewController *settingsPage(NSString *look) {
     BOOL custom = [look isEqualToString:@"custom"] || [look isEqualToString:@"picker"];
     save(@"color", custom ? @(USD_COLOR_CUSTOM) : [look isEqualToString:@"purple"] ? @2 : nil);
     save(@"customColor", custom ? @0xFFD60A : nil);
+    NSUInteger theme = [@[@"classic", @"glass", @"neon", @"minimal"] indexOfObject:look];
+    save(@"theme", theme == NSNotFound ? nil : @(theme));
     save(@"style", [look isEqualToString:@"purple"] ? @1 : nil);
     save(@"totalLetters", @12408);
     save(@"totalWords", @2316);
@@ -190,6 +228,25 @@ static UIViewController *settingsPage(NSString *look) {
     UIViewController *page = [NSClassFromString(@"USDRootListController") new];
     page.title = @"Unsaid";
     return page;
+}
+
+// The drawer over the real keyboard, after a few removals.
+static void showDrawer(UIView *root, BOOL combo) {
+    UITextView *view = [[UITextView alloc] initWithFrame:CGRectMake(20, 140, root.bounds.size.width - 40, 220)];
+    view.font = [UIFont systemFontOfSize:26];
+    [root addSubview:view];
+    [USDTextEngine.shared start];
+    save(@"effect", @(USDEffectBurn));
+    USDPublishPrefs();
+    [view becomeFirstResponder];
+    NSArray *lines = @[@"See you at eight", @"never mind", @"I was going to say something longer than one row can hold here", @"ok", @"Wow that's amazing"];
+    [lines enumerateObjectsUsingBlock:^(NSString *line, NSUInteger i, BOOL *stop) {
+        put(view, line, line.length);
+        [view layoutIfNeeded];
+        if (combo && i == 4) view.window.layer.speed = 0.07;
+        drag(10 + i, USDPhaseCommit, 4000, USDSnapNone);
+    }];
+    if (!combo) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ drag(30, USDPhaseDrawer, 0, USDSnapNone); });
 }
 
 // Removes some text in slow motion, so a picture catches the dust in the air.
@@ -209,12 +266,6 @@ static void showEffect(UIView *root, NSInteger effect) {
     });
 }
 
-static void tap(UIView *view, NSString *label) {
-    if ([view isKindOfClass:UIButton.class] && [view.accessibilityLabel isEqualToString:label])
-        [(UIButton *)view sendActionsForControlEvents:UIControlEventTouchUpInside];
-    for (UIView *child in view.subviews) tap(child, label);
-}
-
 static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
 
 @interface Delegate : UIResponder <UIApplicationDelegate>
@@ -227,20 +278,22 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = UIColor.systemBackgroundColor;
     BOOL test = [look isEqualToString:@"test"];
-    NSUInteger effect = [@[@"dust", @"vacuum", @"shatter", @"burn", @"confetti"] indexOfObject:look];
-    BOOL dust = effect != NSNotFound;
-    UIViewController *page = test || dust ? [UIViewController new] : settingsPage(look);
+    NSUInteger effect = [@[@"dust", @"vacuum", @"shatter", @"burn", @"confetti", @"blackhole", @"glitch", @"melt", @"ink", @"pixelate"] indexOfObject:look];
+    BOOL dust = effect != NSNotFound, drawer = [look isEqualToString:@"drawer"], combo = [look isEqualToString:@"combo"];
+    if (dust && effect >= USDEffectSurprise) effect++; // Surprise has no look of its own
+    UIViewController *page = test || dust || drawer || combo ? [UIViewController new] : settingsPage(look);
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:page];
     self.window.overrideUserInterfaceStyle = [look isEqualToString:@"light"] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     [self.window makeKeyAndVisible];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (test) { runTests(page.view); return; }
         if (dust) { showEffect(page.view, effect); return; }
+        if (drawer || combo) { showDrawer(page.view, combo); return; }
         UITableView *table = part(page, @"table");
         if ([look isEqualToString:@"bottom"]) {
             [table setContentOffset:CGPointMake(0, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.size.height) animated:NO];
         } else if ([look isEqualToString:@"middle"]) {
-            [table setContentOffset:CGPointMake(0, 560) animated:NO];
+            [table setContentOffset:CGPointMake(0, 690) animated:NO];
         } else if ([look isEqualToString:@"picker"]) {
             tap(table, @"Custom color");
         } else if ([look isEqualToString:@"reset"]) {

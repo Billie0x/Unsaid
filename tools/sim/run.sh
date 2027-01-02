@@ -13,7 +13,10 @@ cat > "$APP/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict><key>CFBundleExecutable</key><string>Host</string><key>CFBundleIdentifier</key><string>$ID</string>
 <key>CFBundleName</key><string>Host</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1</string><key>MinimumOSVersion</key><string>15.0</string><key>UILaunchScreen</key><dict/></dict></plist>
+<key>CFBundleShortVersionString</key><string>1</string><key>MinimumOSVersion</key><string>15.0</string><key>UILaunchScreen</key><dict/>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict>
+<key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneConfigurationName</key><string>Main</string>
+<key>UISceneDelegateClassName</key><string>Scene</string></dict></array></dict></dict></dict></plist>
 EOF
 codesign -s - -f "$APP/UnsaidSettings.bundle" && codesign -s - -f "$APP"
 

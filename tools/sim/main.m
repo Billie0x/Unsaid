@@ -471,13 +471,20 @@ static void showEffect(UIView *root, NSInteger effect) {
 static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
 
 @interface Delegate : UIResponder <UIApplicationDelegate>
-@property (nonatomic, strong) UIWindow *window;
 @end
 
 @implementation Delegate
-- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+@end
+
+// iOS 27 only opens apps that use scenes.
+@interface Scene : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation Scene
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
     NSString *look = NSProcessInfo.processInfo.arguments.lastObject;
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.backgroundColor = UIColor.systemBackgroundColor;
     BOOL test = [look isEqualToString:@"test"];
     NSUInteger effect = [@[@"dust", @"vacuum", @"shatter", @"burn", @"confetti", @"blackhole", @"glitch", @"melt", @"ink", @"pixelate"] indexOfObject:look];
@@ -530,7 +537,6 @@ static id part(id object, NSString *ivar) { return [object valueForKey:ivar]; }
             ((void (*)(id, SEL, CGFloat))objc_msgSend)(ruler, NSSelectorFromString(@"setThumbX:"), 180);
         }
     });
-    return YES;
 }
 @end
 

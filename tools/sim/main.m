@@ -2,6 +2,7 @@
 // anything else opens the real settings page for a screenshot.
 #import <dlfcn.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #import "../../Boss.h"
 #import "../../Crumble.h"
 #import "../../Pet.h"
@@ -372,6 +373,12 @@ static void runTests(UIView *root) {
     check(@"passwords are never counted", @(after).stringValue, @(counted).stringValue);
     drag(11, USDPhaseUndo, 0, USDSnapNone);
     check(@"passwords are never restored", field.text, left);
+
+    // The tweak finds the backspace key through these.
+    for (NSArray<NSString *> *api in @[@[@"UIKeyboardLayoutStar", @"didMoveToWindow"], @[@"UIKeyboardLayoutStar", @"keyHitTest:"],
+                                       @[@"UIKBTree", @"name"], @[@"UIKBTree", @"representedString"], @[@"UIKBTree", @"frame"], @[@"UIKBTree", @"paddedFrame"]])
+        check([api componentsJoinedByString:@" "],
+              class_getInstanceMethod(NSClassFromString(api[0]), NSSelectorFromString(api[1])) ? @"here" : @"missing", @"here");
 
     printf(failures ? "RESULT %d failed\n" : "RESULT all passed\n", failures);
     fflush(stdout);

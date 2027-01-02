@@ -21,7 +21,7 @@ codesign -s - -f "$APP/UnsaidSettings.bundle" && codesign -s - -f "$APP"
 PHONE=$(xcrun simctl list devices available -j | python3 -c '
 import json, re, sys
 best = max((tuple(map(int, re.findall(r"\d+", k.split("iOS-")[1]))), d["udid"], d["name"]) for k, v in json.load(sys.stdin)["devices"].items()
-           if "iOS-" in k for d in v if d["name"].startswith("iPhone"))
+           if "iOS-" in k for d in v if d["name"].startswith("iPhone") and "Duo" not in d["name"])
 print(best[1]); print("Using", best[2], best[0], file=sys.stderr)')
 xcrun simctl boot "$PHONE"
 xcrun simctl bootstatus "$PHONE" -b > /dev/null

@@ -4,7 +4,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: [main, sim-test]
     paths-ignore: ["docs/**", "*.md", "tools/make_pictures.py"]
   workflow_dispatch:
 permissions:
@@ -50,21 +50,27 @@ jobs:
           if-no-files-found: error
 
   simulator:
-    # Tests the text code and pushes pictures of the settings page to the sim-results branch.
-    runs-on: macos-15
+    # Tests the text code and pushes pictures of the settings page to the sim-results branches.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, xcode: Xcode_26.3, results: sim-results }
+          - { os: xcode-27, xcode: Xcode_27.2, results: sim-results-27 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - run: DEVELOPER_DIR=/Applications/Xcode_26.3.app bash tools/sim/run.sh "$RUNNER_TEMP/sim"
+      - run: DEVELOPER_DIR=/Applications/${{ matrix.xcode }}.app bash tools/sim/run.sh "$RUNNER_TEMP/sim"
       - name: Keep the pictures
         if: always()
         run: |
           cd "$RUNNER_TEMP/sim" && rm -rf build
-          git init -q -b sim-results && git add -A
+          git init -q -b ${{ matrix.results }} && git add -A
           git -c user.name=Unsaid -c user.email=actions@users.noreply.github.com commit -q -m "Results of $GITHUB_SHA"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" sim-results
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" ${{ matrix.results }}
 
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
